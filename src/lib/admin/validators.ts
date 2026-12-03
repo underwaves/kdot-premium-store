@@ -33,8 +33,17 @@ export const homeVideoSchema = z.object({
   url: z
     .string()
     .trim()
-    .min(1, "กรุณาระบุลิงก์หรืออัปโหลดไฟล์วิดีโอ")
-    .max(600)
+    .min(1, "กรุณาระบุลิงก์ Google Drive หรือ YouTube")
+    .max(1000)
+    .transform((v) => {
+      if (!v) return "";
+      if (!v.startsWith("/") && !/^(https?|mailto|tel):/i.test(v)) {
+        if (/^[a-z0-9-]+(\.[a-z0-9-]+)+/i.test(v)) {
+          return `https://${v}`;
+        }
+      }
+      return v;
+    })
     .refine((v) => v.startsWith("/") || /^https?:\/\//i.test(v), "ลิงก์วิดีโอต้องขึ้นต้นด้วย / หรือ http(s)://"),
   posterUrl: z
     .string()
@@ -46,6 +55,7 @@ export const homeVideoSchema = z.object({
       (v) => v === undefined || v.startsWith("/") || /^https?:\/\//i.test(v),
       "ลิงก์ภาพปกต้องขึ้นต้นด้วย / หรือ http(s)://",
     ),
+  aspectRatio: z.string().trim().max(20).optional().default("9/16"),
 });
 
 export const homeVideosSectionSchema = z.object({
@@ -65,9 +75,19 @@ export const optionalSafeUrl = z
   .trim()
   .max(500)
   .default("")
+  .transform((v) => {
+    if (!v) return "";
+    // If user enters a web domain without scheme (e.g. "drive.google.com/..." or "line.me/..."), auto-prefix https://
+    if (!v.startsWith("/") && !/^(https?|mailto|tel):/i.test(v)) {
+      if (/^[a-z0-9-]+(\.[a-z0-9-]+)+/i.test(v)) {
+        return `https://${v}`;
+      }
+    }
+    return v;
+  })
   .refine(
     (v) => v === "" || v.startsWith("/") || /^(https?|mailto|tel):/i.test(v),
-    "ลิงก์ต้องขึ้นต้นด้วย https://, http://, mailto:, tel: หรือ /",
+    "ลิงก์ต้องเป็น URL (เช่น https://drive.google.com/... หรือ /contact) หรือเว้นว่างไว้หากไม่มี",
   );
 
 export const themeSchema = z.object({
@@ -121,6 +141,23 @@ export const paymentConfigSchema = z.object({
   qrImageKey: optionalMediaKey,
 });
 
+export const homeCategoryCardItemSchema = z.object({
+  title: z.string().trim().max(200).optional(),
+  desc: z.string().trim().max(1000).optional(),
+});
+
+export const homeCategoryCardsSchema = z
+  .object({
+    payment: homeCategoryCardItemSchema.optional(),
+    shop: homeCategoryCardItemSchema.optional(),
+    credit: homeCategoryCardItemSchema.optional(),
+    works: homeCategoryCardItemSchema.optional(),
+    groups: homeCategoryCardItemSchema.optional(),
+    contact: homeCategoryCardItemSchema.optional(),
+  })
+  .nullable()
+  .optional();
+
 export const websiteSettingsSchema = z.object({
   siteName: z.string().trim().min(1, "กรุณากรอกชื่อเว็บไซต์").max(120),
   seoDescription: z.string().trim().max(320).default(""),
@@ -130,6 +167,11 @@ export const websiteSettingsSchema = z.object({
   heroEyebrow: z.string().trim().max(160).default(""),
   heroTitle: z.string().trim().max(200).default(""),
   heroSubtitle: z.string().trim().max(1000).default(""),
+  homeCategoriesTitle: z.string().trim().max(160).default("เลือกสำรวจตามหมวดหมู่"),
+  homeWorksTitle: z.string().trim().max(160).default("ผลงานคัดสรรจากทางร้าน"),
+  homeAnnouncementsTitle: z.string().trim().max(160).default("ประกาศ & โปรโมชันล่าสุด"),
+  homeVideosTitle: z.string().trim().max(160).default("ตัวอย่างวิดีโอจากทางร้าน"),
+  homeCategoryCards: homeCategoryCardsSchema,
   youtubeMusicUrl: optionalSafeUrl,
   youtubeMusicTitle: z.string().trim().max(140).default(""),
   footerText: z.string().trim().max(1000).default(""),
@@ -213,19 +255,25 @@ export const workImageInputSchema = z.object({
   alt: z.string().trim().max(240).default(""),
 });
 
-export const workSchema = z.object({
-  id: z.coerce.number().int().positive().optional(),
-  title: z.string().trim().min(1, "กรุณากรอกชื่อผลงาน").max(180),
-  slug: z.string().trim().max(200).default(""),
-  categoryId: z.coerce.number().int().positive().nullable().optional(),
-  summary: z.string().trim().max(400).default(""),
-  description: z.string().trim().max(4000).default(""),
-  tools: z.string().trim().max(240).default(""),
-  isFeatured: z.boolean().default(false),
-  isPublished: z.boolean().default(true),
-  sortOrder: z.coerce.number().int().min(0).max(9999).default(0),
-  images: z.array(workImageInputSchema).min(1, "กรุณาอัปโหลดรูปภาพอย่างน้อย 1 ภาพ").max(20),
-});
+export const workSchema = z
+  .object({
+    id: z.coerce.number().int().positive().optional(),
+    title: z.string().trim().min(1, "กรุณากรอกชื่อผลงาน").max(180),
+    slug: z.string().trim().max(200).default(""),
+    categoryId: z.coerce.number().int().positive().nullable().optional(),
+    summary: z.string().trim().max(400).default(""),
+    description: z.string().trim().max(4000).default(""),
+    tools: z.string().trim().max(240).default(""),
+    videoUrl: optionalSafeUrl,
+    isFeatured: z.boolean().default(false),
+    isPublished: z.boolean().default(true),
+    sortOrder: z.coerce.number().int().min(0).max(9999).default(0),
+    images: z.array(workImageInputSchema).max(20),
+  })
+  .refine(
+    (d) => d.images.length > 0 || Boolean(d.videoUrl),
+    "กรุณาอัปโหลดรูปภาพอย่างน้อย 1 ภาพ หรือระบุลิงก์วิดีโอ",
+  );
 
 export const groupSchema = z.object({
   id: z.coerce.number().int().positive().optional(),
@@ -321,12 +369,16 @@ export const lineNotifySchema = z.object({
   useBroadcast: z.boolean().default(true),
   notifyOnNewOrder: z.boolean().default(true),
   notifyOnSlipUpload: z.boolean().default(true),
+  slipApprovedTemplate: z.string().trim().max(2000).optional().default(""),
+  slipPendingTemplate: z.string().trim().max(2000).optional().default(""),
+  newOrderTemplate: z.string().trim().max(2000).optional().default(""),
 });
 
 export const slipVerifySchema = z.object({
-  provider: z.enum(["none", "slipok", "easyslip"]).default("none"),
+  provider: z.enum(["none", "slip2go", "slipok", "easyslip"]).default("none"),
   branchId: z.string().trim().max(120).default(""),
   apiKey: z.string().trim().max(500).default(""),
+  apiUrl: z.string().trim().max(300).default(""),
   autoApproveMatched: z.boolean().default(false),
   strictAccountMatch: z.boolean().default(true),
 });

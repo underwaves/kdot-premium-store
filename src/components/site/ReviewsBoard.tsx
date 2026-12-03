@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Lightbox, type LightboxItem } from "@/components/site/Lightbox";
 import { EmptyState } from "@/components/site/ui";
 import { mediaUrl } from "@/lib/media";
@@ -58,26 +59,15 @@ function StarRow({ rating, size = "sm" }: { rating: number; size?: "sm" | "lg" }
   );
 }
 
-function getPageNumbers(current: number, total: number): (number | "...")[] {
-  if (total <= 7) {
-    return Array.from({ length: total }, (_, i) => i + 1);
-  }
-  if (current <= 4) {
-    return [1, 2, 3, 4, 5, "...", total];
-  }
-  if (current >= total - 3) {
-    return [1, "...", total - 4, total - 3, total - 2, total - 1, total];
-  }
-  return [1, "...", current - 1, current, current + 1, "...", total];
-}
-
-const PAGE_SIZE = 20;
-
 export function ReviewsBoard({ initialReviews }: { initialReviews: PublicReviewItem[] }) {
   const [reviews, setReviews] = useState<PublicReviewItem[]>(initialReviews);
   const [filter, setFilter] = useState<FilterMode>("all");
-  const [currentPage, setCurrentPage] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
+  const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setPortalRoot(document.body);
+  }, []);
 
   // Review submission form
   const [customerName, setCustomerName] = useState("");
@@ -92,20 +82,6 @@ export function ReviewsBoard({ initialReviews }: { initialReviews: PublicReviewI
   // Lightbox for proof screenshot
   const [lightboxItem, setLightboxItem] = useState<LightboxItem | null>(null);
   const [lightboxIdx, setLightboxIdx] = useState(0);
-
-  useEffect(() => {
-    if (!modalOpen) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !submitting) setModalOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [modalOpen, submitting]);
 
   const stats = useMemo(() => {
     const total = reviews.length;
@@ -133,30 +109,6 @@ export function ReviewsBoard({ initialReviews }: { initialReviews: PublicReviewI
     if (typeof filter === "number") return reviews.filter((r) => r.rating === filter);
     return reviews;
   }, [reviews, filter]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredReviews.length / PAGE_SIZE));
-  const safePage = Math.min(Math.max(1, currentPage), totalPages);
-
-  const paginatedReviews = useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE;
-    return filteredReviews.slice(start, start + PAGE_SIZE);
-  }, [filteredReviews, safePage]);
-
-  const handleFilterChange = (newFilter: FilterMode) => {
-    setFilter(newFilter);
-    setCurrentPage(1);
-  };
-
-  const handlePageChange = (newPage: number) => {
-    if (newPage < 1 || newPage > totalPages) return;
-    setCurrentPage(newPage);
-    if (typeof window !== "undefined") {
-      const el = document.getElementById("reviews-board-start");
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-    }
-  };
 
   const openModal = () => {
     setFormError(null);
@@ -199,10 +151,9 @@ export function ReviewsBoard({ initialReviews }: { initialReviews: PublicReviewI
       setRating(5);
       setComment("");
       setFilter("all");
-      setCurrentPage(1);
       setModalOpen(false);
       setThankYouMessage(
-        data.message || "ขอบคุณสำหรับรีวิวค่ะ! รีวิวของคุณจะแสดงบนเว็บไซต์หลังจากแอดมินตรวจสอบแล้ว",
+        data.message || "ขอบคุณสำหรับรีวิวค่ะ! รีวิวของคุณแสดงบนเว็บไซต์เรียบร้อยแล้ว ♡",
       );
     } catch {
       setFormError("เกิดข้อผิดพลาดในการเชื่อมต่อ กรุณาลองใหม่อีกครั้ง");
@@ -228,10 +179,10 @@ export function ReviewsBoard({ initialReviews }: { initialReviews: PublicReviewI
   const activeStar = hoverRating ?? rating;
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8 sm:space-y-10">
       {/* Stats & Write Review CTA */}
       <div className="grid gap-4 md:grid-cols-12">
-        <div className="rounded-3xl border border-[#F8DDE3] bg-white p-6 shadow-[0_10px_28px_-16px_rgba(161,140,145,0.22)] md:col-span-4 sm:p-7">
+        <div className="rounded-3xl border border-[#F8DDE3] bg-white p-5 shadow-[0_10px_28px_-16px_rgba(161,140,145,0.22)] sm:p-7 md:col-span-4">
           <p className="t-label text-[#A18C91]">All Reviews</p>
           <div className="mt-2 flex items-baseline gap-2.5">
             <span className="t-display t-num text-4xl text-[#66545A] sm:text-5xl" data-testid="reviews-total-count">
@@ -244,7 +195,7 @@ export function ReviewsBoard({ initialReviews }: { initialReviews: PublicReviewI
           </p>
         </div>
 
-        <div className="rounded-3xl border border-[#F8DDE3] bg-white p-6 shadow-[0_10px_28px_-16px_rgba(161,140,145,0.22)] md:col-span-4 sm:p-7">
+        <div className="rounded-3xl border border-[#F8DDE3] bg-white p-5 shadow-[0_10px_28px_-16px_rgba(161,140,145,0.22)] sm:p-7 md:col-span-4">
           <p className="t-label text-[#A18C91]">Average Score</p>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="t-display t-num text-4xl text-[#66545A] sm:text-5xl" data-testid="reviews-avg-score">
@@ -260,7 +211,7 @@ export function ReviewsBoard({ initialReviews }: { initialReviews: PublicReviewI
           </div>
         </div>
 
-        <div className="flex flex-col justify-between rounded-3xl border border-[#F4CBD4] bg-[#FCECEF]/80 p-6 shadow-[0_10px_28px_-16px_rgba(161,140,145,0.2)] md:col-span-4 sm:p-7">
+        <div className="flex flex-col justify-between rounded-3xl border border-[#F4CBD4] bg-[#FCECEF]/80 p-5 shadow-[0_10px_28px_-16px_rgba(161,140,145,0.2)] sm:p-7 md:col-span-4">
           <div>
             <p className="t-label text-[#8D6874]">Leave a Credit</p>
             <h2 className="t-headline mt-2 text-xl text-[#66545A] sm:text-2xl">เขียนรีวิวให้ร้าน</h2>
@@ -297,11 +248,11 @@ export function ReviewsBoard({ initialReviews }: { initialReviews: PublicReviewI
 
       {/* Filter Pills */}
       {reviews.length > 0 ? (
-        <div id="reviews-board-start" className="flex scroll-mt-20 flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => handleFilterChange("all")}
+              onClick={() => setFilter("all")}
               className={`rounded-full px-4 py-1.5 text-xs font-medium transition ${
                 filter === "all"
                   ? "bg-[#F8DDE3] text-[#66545A] shadow-sm"
@@ -314,7 +265,7 @@ export function ReviewsBoard({ initialReviews }: { initialReviews: PublicReviewI
               <button
                 key={star}
                 type="button"
-                onClick={() => handleFilterChange(star)}
+                onClick={() => setFilter(star)}
                 className={`rounded-full px-4 py-1.5 text-xs font-medium transition ${
                   filter === star
                     ? "bg-[#F8DDE3] text-[#66545A] shadow-sm"
@@ -327,7 +278,7 @@ export function ReviewsBoard({ initialReviews }: { initialReviews: PublicReviewI
             {stats.proofCount > 0 ? (
               <button
                 type="button"
-                onClick={() => handleFilterChange("proof")}
+                onClick={() => setFilter("proof")}
                 className={`rounded-full px-4 py-1.5 text-xs font-medium transition ${
                   filter === "proof"
                     ? "bg-[#F8DDE3] text-[#66545A] shadow-sm"
@@ -338,9 +289,7 @@ export function ReviewsBoard({ initialReviews }: { initialReviews: PublicReviewI
               </button>
             ) : null}
           </div>
-          <p className="t-label text-[#A18C91]">
-            แสดง {filteredReviews.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filteredReviews.length)} จาก {filteredReviews.length} รีวิว (หน้า {safePage}/{totalPages})
-          </p>
+          <p className="t-label text-[#A18C91]">Showing {filteredReviews.length} reviews</p>
         </div>
       ) : null}
 
@@ -351,13 +300,13 @@ export function ReviewsBoard({ initialReviews }: { initialReviews: PublicReviewI
           body="เป็นคนแรกที่ฝากเครดิตและความประทับใจให้ทางร้านได้เลยค่ะ"
         />
       ) : (
-        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {paginatedReviews.map((review) => {
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+          {filteredReviews.map((review) => {
             const proofUrl = mediaUrl(review.proofImageKey);
             return (
               <article
                 key={review.id}
-                className={`flex flex-col justify-between rounded-2xl border bg-white p-6 transition duration-300 hover:-translate-y-0.5 hover:shadow-[0_14px_32px_-16px_rgba(161,140,145,0.28)] ${
+                className={`flex min-w-0 flex-col justify-between rounded-2xl border bg-white p-4 transition duration-300 hover:-translate-y-0.5 hover:shadow-[0_14px_32px_-16px_rgba(161,140,145,0.28)] sm:p-6 ${
                   review.isFeatured ? "border-[#F4CBD4] ring-1 ring-[#F8DDE3]/80" : "border-[#F8DDE3]"
                 }`}
               >
@@ -392,8 +341,7 @@ export function ReviewsBoard({ initialReviews }: { initialReviews: PublicReviewI
                   </p>
                 </div>
 
-                <div className="mt-5 flex items-center justify-between gap-3 border-t border-[#F8DDE3]/70 pt-3.5 text-xs text-[#A18C91]">
-                  <span>{formatShortDate(review.createdAt)}</span>
+                <div className="mt-4 flex items-center justify-end gap-3 border-t border-[#F8DDE3]/70 pt-3.5 text-xs text-[#A18C91] sm:mt-5">
                   {proofUrl ? (
                     <button
                       type="button"
@@ -412,55 +360,10 @@ export function ReviewsBoard({ initialReviews }: { initialReviews: PublicReviewI
         </div>
       )}
 
-      {/* Pagination Controls */}
-      {totalPages > 1 ? (
-        <nav aria-label="การแบ่งหน้ารีวิว" className="flex flex-wrap items-center justify-center gap-2 pt-2">
-          <button
-            type="button"
-            disabled={safePage <= 1}
-            onClick={() => handlePageChange(safePage - 1)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#F8DDE3] bg-white px-3.5 py-1.5 text-xs font-medium text-[#66545A] shadow-xs transition hover:border-[#F4CBD4] hover:bg-[#FCECEF]/60 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            ← ก่อนหน้า
-          </button>
-          <div className="flex flex-wrap items-center gap-1">
-            {getPageNumbers(safePage, totalPages).map((p, idx) =>
-              p === "..." ? (
-                <span key={`ellipsis-${idx}`} className="px-2 text-xs text-[#A18C91]">
-                  …
-                </span>
-              ) : (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => handlePageChange(p as number)}
-                  aria-current={safePage === p ? "page" : undefined}
-                  className={`grid size-8 place-items-center rounded-full text-xs font-medium transition ${
-                    safePage === p
-                      ? "border border-[#F4CBD4] bg-[#F8DDE3] font-bold text-[#66545A] shadow-xs"
-                      : "border border-[#F8DDE3] bg-white text-[#8D6874] hover:border-[#F4CBD4] hover:bg-[#FCECEF]/60"
-                  }`}
-                >
-                  {p}
-                </button>
-              ),
-            )}
-          </div>
-          <button
-            type="button"
-            disabled={safePage >= totalPages}
-            onClick={() => handlePageChange(safePage + 1)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#F8DDE3] bg-white px-3.5 py-1.5 text-xs font-medium text-[#66545A] shadow-xs transition hover:border-[#F4CBD4] hover:bg-[#FCECEF]/60 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            ถัดไป →
-          </button>
-        </nav>
-      ) : null}
-
       {/* Write Review Modal */}
-      {modalOpen ? (
+      {modalOpen && portalRoot ? createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#66545A]/35 p-4 pt-6 sm:pt-10 pb-12 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#66545A]/35 px-4 pb-4 pt-[calc(var(--header-h)+1rem)] backdrop-blur-sm"
           style={{ animation: "fade .15s ease-out both" }}
           role="dialog"
           aria-modal="true"
@@ -470,7 +373,7 @@ export function ReviewsBoard({ initialReviews }: { initialReviews: PublicReviewI
           }}
         >
           <div
-            className="w-full max-w-lg rounded-3xl border border-[#F8DDE3] bg-[#FFFAFA] p-6 shadow-[0_24px_60px_-20px_rgba(102,84,90,0.35)] sm:p-8"
+            className="max-h-[calc(100dvh-var(--header-h)-2rem)] w-full max-w-lg overflow-y-auto rounded-3xl border border-[#F8DDE3] bg-[#FFFAFA] p-6 shadow-[0_24px_60px_-20px_rgba(102,84,90,0.35)] sm:p-8"
             style={{ animation: "page-in .22s cubic-bezier(0.16, 1, 0.3, 1) both" }}
           >
             <div className="flex items-start justify-between gap-4">
@@ -592,7 +495,8 @@ export function ReviewsBoard({ initialReviews }: { initialReviews: PublicReviewI
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        portalRoot,
       ) : null}
 
       <Lightbox

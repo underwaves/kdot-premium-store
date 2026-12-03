@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
 import { customerReviews } from "@/db/schema";
-import { getPublishedReviews, summarizeReviews } from "@/lib/data";
+import { getPublishedReviews, invalidatePublicDataCache, summarizeReviews } from "@/lib/data";
 import { publicReviewSchema } from "@/lib/admin/validators";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
@@ -39,24 +39,42 @@ export async function POST(req: NextRequest) {
   }
 
   const db = await getDb();
-  await db.insert(customerReviews).values({
-    customerName: parsed.data.customerName,
-    rating: parsed.data.rating,
-    serviceLabel: parsed.data.serviceLabel,
-    comment: parsed.data.comment,
-    isPublished: false,
-    isFeatured: false,
-    sortOrder: 0,
-  });
+  const [created] = await db
+    .insert(customerReviews)
+    .values({
+      customerName: parsed.data.customerName,
+      rating: parsed.data.rating,
+      serviceLabel: parsed.data.serviceLabel,
+      comment: parsed.data.comment,
+      isPublished: true,
+      isFeatured: false,
+      sortOrder: 0,
+    })
+    .returning();
 
+  invalidatePublicDataCache();
+  revalidatePath("/");
+  revalidatePath("/credit");
   revalidatePath("/admin");
   revalidatePath("/admin/credits");
 
   return NextResponse.json(
     {
       ok: true,
-      pendingApproval: true,
-      message: "ขอบคุณสำหรับรีวิวค่ะ! รีวิวของคุณส่งถึงแอดมินเรียบร้อยและรอตรวจสอบก่อนเผยแพร่",
+      pendingApproval: false,
+      message: "ขอบคุณสำหรับรีวิวค่ะ! รีวิวของคุณแสดงบนเว็บไซต์เรียบร้อยแล้ว ♡",
+      review: created
+        ? {
+            id: created.id,
+            customerName: created.customerName,
+            rating: created.rating,
+            serviceLabel: created.serviceLabel,
+            comment: created.comment,
+            proofImageKey: created.proofImageKey,
+            isFeatured: created.isFeatured,
+            createdAt: created.createdAt instanceof Date ? created.createdAt.toISOString() : created.createdAt,
+          }
+        : undefined,
     },
     { status: 201 },
   );

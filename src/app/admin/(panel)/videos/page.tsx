@@ -13,7 +13,7 @@ export default async function AdminVideosPage() {
       <AdminPageHeader
         eyebrow="Home Video Showcase"
         title="ตัวอย่าง VDO จากทางร้าน"
-        description="อัปโหลดไฟล์วิดีโอของร้าน (.mp4, .webm, .mov สูงสุด 50 MB) หรือใส่ภาพปกของคลิป เพื่อแสดงบนหน้าแรกทันที"
+        description="ใส่ลิงก์คลิปวิดีโอจาก Google Drive หรือ YouTube เพื่อนำมาแสดงเป็นตัวอย่าง VDO บนหน้าแรกของร้านได้ทันที"
         action={
           <Link href="/#videos" target="_blank" className="chip min-h-10 text-xs">
             ดูส่วน VDO บนหน้าแรก ↗

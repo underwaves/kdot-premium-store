@@ -39,18 +39,16 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
       </a>
       <SiteHeader shopName={settings.shopName} tagline={settings.tagline} logoUrl={mediaUrl(settings.logoKey)} ticker={ticker} />
       
-      {/* 🌸 Storefront Profile Card — Shown on every storefront page */}
-      <section className="container-x pt-6 pb-8 sm:pt-10 sm:pb-10">
-        <StorefrontProfileCard
-          shopName={settings.shopName}
-          heroBannerUrl={mediaUrl(settings.heroBannerKey)}
-          logoUrl={mediaUrl(settings.logoKey)}
-          heroSubtitle={settings.heroSubtitle}
-          worksCount={allWorks.length}
-          reviewAverage={reviewStats.averageLabel}
-          groupsCount={groups.length}
-        />
-      </section>
+      {/* 🌸 Storefront Profile Card — Shown on every storefront page except payment */}
+      <StorefrontProfileCard
+        shopName={settings.shopName}
+        heroBannerUrl={mediaUrl(settings.heroBannerKey)}
+        logoUrl={mediaUrl(settings.logoKey)}
+        heroSubtitle={settings.heroSubtitle}
+        worksCount={allWorks.length}
+        reviewAverage={reviewStats.averageLabel}
+        groupsCount={groups.length}
+      />
 
       <main id="main" className="min-h-[60vh] min-w-0 pb-16 sm:pb-0">
         {children}

@@ -90,6 +90,11 @@ export const EMPTY_SETTINGS: ShopSettings = {
   youtubeMusicUrl: "",
   youtubeMusicTitle: "",
   homeVideos: [],
+  homeCategoriesTitle: "เลือกสำรวจตามหมวดหมู่",
+  homeWorksTitle: "ผลงานคัดสรรจากทางร้าน",
+  homeAnnouncementsTitle: "ประกาศ & โปรโมชันล่าสุด",
+  homeVideosTitle: "ตัวอย่างวิดีโอจากทางร้าน",
+  homeCategoryCards: null,
   profileIntro: "",
   history: "",
   foundedLabel: "",
@@ -209,6 +214,7 @@ export type PublicWork = {
   summary: string;
   description: string;
   tools: string;
+  videoUrl: string;
   isFeatured: boolean;
   category: { id: number; name: string; slug: string } | null;
   images: { key: string; width: number | null; height: number | null; alt: string }[];
@@ -235,7 +241,7 @@ export const getPublishedWorks = cache(async (opts?: { featuredOnly?: boolean; l
       },
     });
     return rows
-      .filter((w) => w.images.length > 0)
+      .filter((w) => w.images.length > 0 || Boolean(w.videoUrl))
       .map((w) => ({
         id: w.id,
         title: w.title,
@@ -243,6 +249,7 @@ export const getPublishedWorks = cache(async (opts?: { featuredOnly?: boolean; l
         summary: w.summary,
         description: w.description,
         tools: w.tools,
+        videoUrl: w.videoUrl ?? "",
         isFeatured: w.isFeatured,
         category: w.category ?? null,
         images: w.images.map((i) => ({ key: i.imageKey, width: i.width, height: i.height, alt: i.alt })),

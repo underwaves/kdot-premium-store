@@ -50,6 +50,20 @@
       "when": 1794505792784,
       "tag": "0006_flat_tyger_tiger",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1794819045697,
+      "tag": "0007_charming_nighthawk",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1794893896779,
+      "tag": "0008_confused_bromley",
+      "breakpoints": true
     }
   ]
 }

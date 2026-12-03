@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useActionState, useState, useTransition } from "react";
 import { PairListEditor, StatusBanner, SubmitButton, type PairItem } from "@/components/admin/AdminUi";
 import { ImageUploadField } from "@/components/admin/ImageUploadField";
-import type { PaymentConfig, ShopSettings, ThemeColors } from "@/db/schema";
+import type { HomeCategoryCardsConfig, PaymentConfig, ShopSettings, ThemeColors } from "@/db/schema";
 import {
+  saveHomeCategoryCardsAction,
+  saveHomeSectionTitlesAction,
   saveLineSettingsAction,
   saveSlipVerifySettingsAction,
   saveWebsiteSettingsAction,
@@ -20,6 +22,42 @@ import { resolvePaymentConfig } from "@/lib/site";
 import { parseYouTubeUrl } from "@/lib/youtube";
 
 const emptyState: ActionState = { ok: false };
+
+const DEFAULT_CATEGORY_CARDS: Record<
+  "payment" | "credit" | "works" | "groups" | "contact",
+  { no: string; en: string; defaultTitle: string; defaultDesc: string }
+> = {
+  payment: {
+    no: "01",
+    en: "Payment & Rules",
+    defaultTitle: "ช่องทางชำระเงิน",
+    defaultDesc: "ข้อมูลเลขบัญชีธนาคาร กติกาการโอนเงิน และระบบแนบสลิปตรวจสอบอัตโนมัติ",
+  },
+  credit: {
+    no: "02",
+    en: "Customer Reviews",
+    defaultTitle: "เครดิต",
+    defaultDesc: "เครดิตรีวิวและเสียงตอบรับจากลูกค้าจริง พร้อมคะแนนความพึงพอใจ",
+  },
+  works: {
+    no: "03",
+    en: "Work Showcase",
+    defaultTitle: "ตัวอย่างงาน",
+    defaultDesc: "แกลเลอรีผลงานตัดต่อวิดีโอ แต่งภาพ กราฟิก พร้อมรายละเอียด",
+  },
+  groups: {
+    no: "04",
+    en: "Group Showcase",
+    defaultTitle: "ตัวอย่างกลุ่ม",
+    defaultDesc: "ภาพตัวอย่างกลุ่มแอปพรีเมียม Netflix, Disney+, แอปตัดต่อ คลิกดูป้อปอัพและลิงก์ Google Drive",
+  },
+  contact: {
+    no: "05",
+    en: "Direct Channels",
+    defaultTitle: "Contact",
+    defaultDesc: "ช่องทางติดต่อ LINE, Facebook และโซเชียลทางการของร้าน",
+  },
+};
 
 const THEME_PRESETS: { name: string; theme: ThemeColors }[] = [
   {
@@ -61,12 +99,16 @@ type LineSummary = {
   useBroadcast: boolean;
   notifyOnNewOrder: boolean;
   notifyOnSlipUpload: boolean;
+  slipApprovedTemplate: string;
+  slipPendingTemplate: string;
+  newOrderTemplate: string;
 };
 
 type SlipVerifySummary = {
-  provider: "none" | "slipok" | "easyslip";
+  provider: "none" | "slip2go" | "slipok" | "easyslip";
   branchId: string;
   hasApiKey: boolean;
+  apiUrl?: string;
   autoApproveMatched: boolean;
   strictAccountMatch: boolean;
 };
@@ -91,13 +133,31 @@ export function SettingsManager({
   const [lineUseBroadcast, setLineUseBroadcast] = useState(lineSummary.useBroadcast);
   const [lineNotifyOrder, setLineNotifyOrder] = useState(lineSummary.notifyOnNewOrder);
   const [lineNotifySlip, setLineNotifySlip] = useState(lineSummary.notifyOnSlipUpload);
+  const [slipApprovedTemplate, setSlipApprovedTemplate] = useState(lineSummary.slipApprovedTemplate || "");
+  const [slipPendingTemplate, setSlipPendingTemplate] = useState(lineSummary.slipPendingTemplate || "");
+  const [newOrderTemplate, setNewOrderTemplate] = useState(lineSummary.newOrderTemplate || "");
   const [lineTokenInput, setLineTokenInput] = useState("");
-  const [slipProvider, setSlipProvider] = useState<"none" | "slipok" | "easyslip">(slipVerifySummary.provider);
+  const [slipProvider, setSlipProvider] = useState<"none" | "slip2go" | "slipok" | "easyslip">(slipVerifySummary.provider);
   const [slipApiKeyInput, setSlipApiKeyInput] = useState("");
   const [slipAutoApprove, setSlipAutoApprove] = useState(slipVerifySummary.autoApproveMatched);
   const [slipStrictAccount, setSlipStrictAccount] = useState(slipVerifySummary.strictAccountMatch);
   const [pwState, pwAction] = useActionState(changePasswordAction, emptyState);
   const [addAdminState, addAdminAction] = useActionState(createAdminUserAction, emptyState);
+  const [cardsState, cardsAction] = useActionState(saveHomeCategoryCardsAction, emptyState);
+  const [titlesState, titlesAction] = useActionState(saveHomeSectionTitlesAction, emptyState);
+
+  const [homeCategoriesTitle, setHomeCategoriesTitle] = useState(
+    settings.homeCategoriesTitle ?? "เลือกสำรวจตามหมวดหมู่",
+  );
+  const [homeWorksTitle, setHomeWorksTitle] = useState(
+    settings.homeWorksTitle ?? "ผลงานคัดสรรจากทางร้าน",
+  );
+  const [homeAnnouncementsTitle, setHomeAnnouncementsTitle] = useState(
+    settings.homeAnnouncementsTitle ?? "ประกาศ & โปรโมชันล่าสุด",
+  );
+  const [homeVideosTitle, setHomeVideosTitle] = useState(
+    settings.homeVideosTitle ?? "ตัวอย่างวิดีโอจากทางร้าน",
+  );
 
   const [logoKey, setLogoKey] = useState<string | null>(settings.logoKey);
   const [heroBannerKey, setHeroBannerKey] = useState<string | null>(settings.heroBannerKey);
@@ -113,6 +173,31 @@ export function SettingsManager({
   const [agreementsText, setAgreementsText] = useState(() =>
     resolvePaymentConfig(settings.paymentConfig).agreements.join("\n"),
   );
+  const [categoryCards, setCategoryCards] = useState<HomeCategoryCardsConfig>(() => {
+    const existing = settings.homeCategoryCards ?? {};
+    return {
+      payment: {
+        title: existing.payment?.title || DEFAULT_CATEGORY_CARDS.payment.defaultTitle,
+        desc: existing.payment?.desc || DEFAULT_CATEGORY_CARDS.payment.defaultDesc,
+      },
+      credit: {
+        title: existing.credit?.title || DEFAULT_CATEGORY_CARDS.credit.defaultTitle,
+        desc: existing.credit?.desc || DEFAULT_CATEGORY_CARDS.credit.defaultDesc,
+      },
+      works: {
+        title: existing.works?.title || DEFAULT_CATEGORY_CARDS.works.defaultTitle,
+        desc: existing.works?.desc || DEFAULT_CATEGORY_CARDS.works.defaultDesc,
+      },
+      groups: {
+        title: existing.groups?.title || DEFAULT_CATEGORY_CARDS.groups.defaultTitle,
+        desc: existing.groups?.desc || DEFAULT_CATEGORY_CARDS.groups.defaultDesc,
+      },
+      contact: {
+        title: existing.contact?.title || DEFAULT_CATEGORY_CARDS.contact.defaultTitle,
+        desc: existing.contact?.desc || DEFAULT_CATEGORY_CARDS.contact.defaultDesc,
+      },
+    };
+  });
 
   const ytMusicPreview = parseYouTubeUrl(youtubeMusicUrl);
 
@@ -125,8 +210,39 @@ export function SettingsManager({
   ];
 
   return (
-    <div className="space-y-12">
-      <form action={siteAction} className="space-y-8 rounded-2xl border border-line bg-surface p-6 sm:p-8">
+    <div className="space-y-10">
+      {/* Quick Jump Navigation Bar */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#F4CBD4] bg-white p-3.5 text-xs shadow-xs">
+        <span className="font-bold text-[#8D6874] text-xs px-1 flex items-center gap-1">
+          <span>⚡</span> เมนูลัด:
+        </span>
+        <a href="#site-identity" className="chip min-h-8 px-3 text-xs text-[#66545A] hover:bg-[#FCECEF]">
+          🏷️ ข้อมูลร้าน & โลโก้
+        </a>
+        <a href="#section-titles" className="chip min-h-8 px-3 text-xs text-[#66545A] hover:bg-[#FCECEF]">
+          📌 หัวข้อส่วนต่าง ๆ
+        </a>
+        <a
+          href="#category-cards"
+          className="chip min-h-8 px-3 text-xs font-bold text-[#D45879] bg-[#FFF0F3] border-[#F4CBD4] hover:bg-[#FCECEF] shadow-xs"
+        >
+          🗂️ การ์ด 5 กล่องหน้าแรก (แก้ไขข้อความ)
+        </a>
+        <a href="#theme-section" className="chip min-h-8 px-3 text-xs text-[#66545A] hover:bg-[#FCECEF]">
+          🌸 สีธีม & เพลง
+        </a>
+        <a href="#payment" className="chip min-h-8 px-3 text-xs text-[#66545A] hover:bg-[#FCECEF]">
+          💳 ช่องทางโอนเงิน
+        </a>
+        <a href="#line" className="chip min-h-8 px-3 text-xs text-[#66545A] hover:bg-[#FCECEF]">
+          💬 แจ้งเตือน LINE
+        </a>
+        <a href="#slip-verify" className="chip min-h-8 px-3 text-xs text-[#66545A] hover:bg-[#FCECEF]">
+          🧾 ตรวจสลิป
+        </a>
+      </div>
+
+      <form id="site-identity" action={siteAction} className="space-y-8 rounded-2xl border border-line bg-surface p-6 sm:p-8">
         <StatusBanner state={siteState} />
 
         <input type="hidden" name="logoKey" value={logoKey ?? ""} />
@@ -156,14 +272,19 @@ export function SettingsManager({
               .filter(Boolean),
           })}
         />
+        <input
+          type="hidden"
+          name="homeCategoryCards"
+          value={JSON.stringify(categoryCards)}
+        />
 
         {/* Identity & Media */}
         <div className="grid gap-6 md:grid-cols-2">
           <ImageUploadField
-            label="โลโก้ร้าน (Logo)"
+            label="โลโก้ร้าน / รูปโปรไฟล์ (Profile / Logo)"
             value={logoKey}
             aspect="aspect-square max-w-[14rem]"
-            hint="แนะนำไฟล์ PNG / WebP สี่เหลี่ยมจัตุรัส"
+            hint="ใช้เป็นรูปโปรไฟล์ร้าน และรูปภาพแสดงตอนแชร์/แปะลิงก์เว็บ (แนะนำสี่เหลี่ยมจัตุรัส PNG / WebP)"
             onChange={(m) => setLogoKey(m?.key ?? null)}
           />
           <ImageUploadField
@@ -203,6 +324,81 @@ export function SettingsManager({
             <label className="t-label mb-1.5 block text-muted">คำอธิบายใต้พาดหัว (Hero Subtitle)</label>
             <textarea name="heroSubtitle" defaultValue={settings.heroSubtitle} className="field !min-h-[5rem]" />
           </div>
+        </div>
+
+        {/* Homepage Section Titles */}
+        <div id="section-titles" className="space-y-4 border-t border-line pt-6">
+          <StatusBanner state={titlesState} />
+          <div>
+            <h2 className="t-headline text-lg">หัวข้อส่วนต่าง ๆ บนหน้าแรก (Homepage Section Titles)</h2>
+            <p className="text-xs text-muted">
+              ปรับเปลี่ยนข้อความหัวข้อในแต่ละส่วนของหน้าแรกได้ตามต้องการ (แสดงแบบข้อความกะทัดรัด)
+            </p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="t-label mb-1.5 block text-muted">หัวข้อหมวดหมู่ (Categories)</label>
+              <input
+                name="homeCategoriesTitle"
+                value={homeCategoriesTitle}
+                onChange={(e) => setHomeCategoriesTitle(e.target.value)}
+                placeholder="เลือกสำรวจตามหมวดหมู่"
+                className="field"
+              />
+            </div>
+            <div>
+              <label className="t-label mb-1.5 block text-muted">หัวข้อผลงานคัดสรร (Featured Works)</label>
+              <input
+                name="homeWorksTitle"
+                value={homeWorksTitle}
+                onChange={(e) => setHomeWorksTitle(e.target.value)}
+                placeholder="ผลงานคัดสรรจากทางร้าน"
+                className="field"
+              />
+            </div>
+            <div>
+              <label className="t-label mb-1.5 block text-muted">หัวข้อประกาศ (Announcements)</label>
+              <input
+                name="homeAnnouncementsTitle"
+                value={homeAnnouncementsTitle}
+                onChange={(e) => setHomeAnnouncementsTitle(e.target.value)}
+                placeholder="ประกาศ & โปรโมชันล่าสุด"
+                className="field"
+              />
+            </div>
+            <div>
+              <label className="t-label mb-1.5 block text-muted">หัวข้อตัวอย่างวิดีโอ (Video Showcase)</label>
+              <input
+                name="homeVideosTitle"
+                value={homeVideosTitle}
+                onChange={(e) => setHomeVideosTitle(e.target.value)}
+                placeholder="ตัวอย่างวิดีโอจากทางร้าน"
+                className="field"
+              />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#F8DDE3]/60 pt-3">
+            <p className="text-xs text-muted">
+              💡 ปรับเปลี่ยนข้อความหัวข้อแล้วกดปุ่มบันทึกนี้ได้ทันที หรือกดบันทึกทั้งหมดด้านล่างก็ได้ค่ะ
+            </p>
+            <SubmitButton formAction={titlesAction} label="💾 บันทึกหัวข้อส่วนต่าง ๆ บนหน้าแรก" />
+          </div>
+        </div>
+
+        {/* Category Navigation Bento Cards Link Callout */}
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#F4CBD4] bg-[#FFF5F7] p-5">
+          <div>
+            <span className="t-label text-[#8D6874]">HOMEPAGE BENTO CARDS</span>
+            <h2 className="t-headline text-lg text-[#66545A]">
+              ข้อความการ์ดหมวดหมู่ 5 กล่องบนหน้าแรก (Category Navigation Cards)
+            </h2>
+            <p className="mt-0.5 text-xs text-muted">
+              แยกฟอร์มจัดการและปุ่มบันทึกไว้ด้านล่าง เพื่อให้แก้ไขข้อความการ์ด 5 กล่องและกดบันทึกได้ทันที
+            </p>
+          </div>
+          <a href="#category-cards" className="btn btn-primary min-h-10 px-4 text-xs">
+            ไปที่ช่องแก้ไขการ์ด 5 กล่อง ↓
+          </a>
         </div>
 
         {/* YouTube Background Music */}
@@ -261,7 +457,7 @@ export function SettingsManager({
         </div>
 
         {/* Theme Colors */}
-        <div className="space-y-5 border-t border-line pt-6">
+        <div id="theme-section" className="space-y-5 border-t border-line pt-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="t-headline text-lg">ชุดสีและธีมเว็บไซต์ (Theme Palette)</h2>
@@ -486,6 +682,137 @@ export function SettingsManager({
         </div>
       </form>
 
+      {/* Category Navigation Bento Cards Copy Editor */}
+      <form
+        id="category-cards"
+        action={cardsAction}
+        className="space-y-6 rounded-2xl border border-[#F4CBD4] bg-surface p-6 sm:p-8 shadow-[0_4px_24px_-8px_rgba(244,203,212,0.45)]"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F8DDE3] pb-4">
+          <div>
+            <span className="t-label text-[#8D6874]">HOMEPAGE BENTO CARDS</span>
+            <h2 className="t-headline text-lg sm:text-xl text-[#66545A]">
+              ข้อความการ์ดหมวดหมู่ 5 กล่องบนหน้าแรก (Category Navigation Cards)
+            </h2>
+            <p className="mt-1 text-xs text-muted">
+              แก้ไขข้อความหัวข้อและคำอธิบายใต้การ์ดทั้ง 5 กล่องบนหน้าแรกได้ตามต้องการ (แสดงข้อความปัจจุบันให้แก้ไขได้ทันที)
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setCategoryCards({
+                payment: { title: DEFAULT_CATEGORY_CARDS.payment.defaultTitle, desc: DEFAULT_CATEGORY_CARDS.payment.defaultDesc },
+                credit: { title: DEFAULT_CATEGORY_CARDS.credit.defaultTitle, desc: DEFAULT_CATEGORY_CARDS.credit.defaultDesc },
+                works: { title: DEFAULT_CATEGORY_CARDS.works.defaultTitle, desc: DEFAULT_CATEGORY_CARDS.works.defaultDesc },
+                groups: { title: DEFAULT_CATEGORY_CARDS.groups.defaultTitle, desc: DEFAULT_CATEGORY_CARDS.groups.defaultDesc },
+                contact: { title: DEFAULT_CATEGORY_CARDS.contact.defaultTitle, desc: DEFAULT_CATEGORY_CARDS.contact.defaultDesc },
+              })
+            }
+            className="chip min-h-8 px-2.5 text-[11px] text-[#8D6874] hover:bg-[#FCECEF]"
+          >
+            ↺ คืนค่าข้อความเริ่มต้นทั้ง 5 กล่อง
+          </button>
+        </div>
+
+        <StatusBanner state={cardsState} />
+
+        <input type="hidden" name="homeCategoryCards" value={JSON.stringify(categoryCards)} />
+        <input type="hidden" name="homeCategoriesTitle" value={homeCategoriesTitle} />
+        <input type="hidden" name="homeWorksTitle" value={homeWorksTitle} />
+        <input type="hidden" name="homeAnnouncementsTitle" value={homeAnnouncementsTitle} />
+        <input type="hidden" name="homeVideosTitle" value={homeVideosTitle} />
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {(
+            [
+              "payment",
+              "credit",
+              "works",
+              "groups",
+              "contact",
+            ] as const
+          ).map((cardKey) => {
+            const meta = DEFAULT_CATEGORY_CARDS[cardKey];
+            const cardData = categoryCards[cardKey] ?? {};
+            const currentTitle = cardData.title ?? meta.defaultTitle;
+            const currentDesc = cardData.desc ?? meta.defaultDesc;
+
+            return (
+              <div
+                key={cardKey}
+                className="rounded-2xl border border-[#F4CBD4] bg-[#FFFAFA] p-4 text-xs space-y-3 shadow-xs hover:border-[#E8A5B6] transition-colors"
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-[#F8DDE3] pb-2">
+                  <span className="font-bold text-[#D45879] flex items-center gap-1.5">
+                    <span className="t-num text-[11px] font-semibold text-[#8D6874]">
+                      ({meta.no})
+                    </span>
+                    <span>{meta.en}</span>
+                  </span>
+                  <span className="text-[10px] text-[#8D6874] rounded-full bg-[#FCECEF] px-2 py-0.5">
+                    กล่อง {meta.no}
+                  </span>
+                </div>
+
+                <div>
+                  <label className="t-label mb-1 block text-muted font-semibold">
+                    หัวข้อในการ์ด (Title)
+                  </label>
+                  <input
+                    type="text"
+                    name={`${cardKey}_title`}
+                    value={currentTitle}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCategoryCards((prev) => ({
+                        ...prev,
+                        [cardKey]: {
+                          ...prev[cardKey],
+                          title: val,
+                        },
+                      }));
+                    }}
+                    placeholder={meta.defaultTitle}
+                    className="field !min-h-9 text-xs bg-white text-ink font-medium"
+                  />
+                </div>
+
+                <div>
+                  <label className="t-label mb-1 block text-muted font-semibold">
+                    คำอธิบายในการ์ด (Description) *
+                  </label>
+                  <textarea
+                    rows={3}
+                    name={`${cardKey}_desc`}
+                    value={currentDesc}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setCategoryCards((prev) => ({
+                        ...prev,
+                        [cardKey]: {
+                          ...prev[cardKey],
+                          desc: val,
+                        },
+                      }));
+                    }}
+                    placeholder={meta.defaultDesc}
+                    className="field !min-h-[4.5rem] text-xs bg-white text-ink leading-relaxed"
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          <p className="text-xs text-muted">
+            💡 แก้ไขข้อความในช่องด้านบน แล้วกดปุ่ม &ldquo;บันทึกข้อความการ์ดหน้าแรก&rdquo; ด้านขวาเพื่ออัปเดตทันทีค่ะ
+          </p>
+          <SubmitButton label="💾 บันทึกข้อความการ์ดหน้าแรก (5 กล่อง)" />
+        </div>
+      </form>
+
       {/* LINE Messaging API Notifications */}
       <form id="line" action={lineAction} className="space-y-5 rounded-2xl border border-line bg-surface p-6 sm:p-8">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
@@ -590,11 +917,162 @@ export function SettingsManager({
           </div>
         </div>
 
-        <div className="rounded-xl border border-line bg-paper/70 p-3.5 text-xs leading-relaxed text-muted">
-          <strong className="text-ink">วิธีเชื่อม LINE ง่าย ๆ ภายใน 1 นาที:</strong> เข้า{" "}
-          <span className="font-semibold text-ink">LINE Developers Console</span> → เลือก Messaging API ของ LINE OA ร้าน (เช่น `@742rtrqe`) → แท็บ{" "}
-          <span className="font-semibold text-ink">Messaging API</span> กด Issue ตรง{" "}
-          <span className="font-semibold text-ink">Channel access token (long-lived)</span> แล้วนำมาวางด้านบน (แอดมินต้องเพิ่ม LINE OA เป็นเพื่อนไว้ด้วยหากใช้ Broadcast หรือใส่ User ID ตัวเองหากส่งตรงหาแอดมินคนเดียว)
+        {/* Custom Notification Message Templates */}
+        <div className="space-y-4 rounded-2xl border border-[#F4CBD4] bg-white p-5 sm:p-6 shadow-xs">
+          <div className="border-b border-[#F8DDE3] pb-3">
+            <span className="t-label text-[#8D6874]">NOTIFICATION TEMPLATES</span>
+            <h3 className="t-headline text-base text-[#66545A]">
+              💬 ปรับแต่งข้อความแจ้งเตือนเข้า LINE (Notification Templates)
+            </h3>
+            <p className="mt-1 text-xs text-muted">
+              กำหนดรูปแบบข้อความที่จะให้แจ้งเตือนเข้า LINE ได้เองตามต้องการ (สามารถใส่แท็กตัวแปรเพื่อให้ระบบดึงข้อมูลอัตโนมัติ)
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-[#FFF8FA] p-3 text-xs text-[#8D6874] border border-[#F8DDE3]">
+            <p className="font-semibold text-[#66545A] mb-1">🏷️ ตัวแปรที่ใช้แทรกในข้อความได้:</p>
+            <div className="flex flex-wrap gap-2 text-[11px] font-mono">
+              <span className="rounded bg-white px-2 py-0.5 border border-[#F4CBD4] text-[#D45879]">{"{customerName}"}</span>
+              <span className="text-muted self-center">= ชื่อลูกค้า</span>
+              <span className="rounded bg-white px-2 py-0.5 border border-[#F4CBD4] text-[#D45879]">{"{amount}"}</span>
+              <span className="text-muted self-center">= ยอดชำระ</span>
+              <span className="rounded bg-white px-2 py-0.5 border border-[#F4CBD4] text-[#D45879]">{"{orderCode}"}</span>
+              <span className="text-muted self-center">= รหัสออเดอร์</span>
+              <span className="rounded bg-white px-2 py-0.5 border border-[#F4CBD4] text-[#D45879]">{"{productName}"}</span>
+              <span className="text-muted self-center">= ชื่อสินค้า</span>
+              <span className="rounded bg-white px-2 py-0.5 border border-[#F4CBD4] text-[#D45879]">{"{verifyDetail}"}</span>
+              <span className="text-muted self-center">= ผลตรวจสลิป</span>
+              <span className="rounded bg-white px-2 py-0.5 border border-[#F4CBD4] text-[#D45879]">{"{adminUrl}"}</span>
+              <span className="text-muted self-center">= ลิงก์ดูออเดอร์</span>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div>
+              <label className="t-label mb-1.5 flex flex-wrap items-center justify-between gap-1 text-muted">
+                <span className="font-semibold text-[#66545A]">1. ข้อความเมื่อสลิปตรง / ชำระเงินสำเร็จ (Slip Matched)</span>
+                <span className="text-[11px] text-[#D45879]">ปล่อยว่างไว้เพื่อใช้ข้อความมาตรฐาน</span>
+              </label>
+              <textarea
+                name="slipApprovedTemplate"
+                rows={4}
+                value={slipApprovedTemplate}
+                onChange={(e) => setSlipApprovedTemplate(e.target.value)}
+                placeholder={"✅ ลูกค้า {customerName} จ่ายแล้ว สลิปตรง\nยอดชำระ: {amount}\nสินค้า: {productName}\nผลตรวจ: {verifyDetail}\nดูออเดอร์: {adminUrl}"}
+                className="field !min-h-[5.5rem] text-xs font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="t-label mb-1.5 flex flex-wrap items-center justify-between gap-1 text-muted">
+                <span className="font-semibold text-[#66545A]">2. ข้อความเมื่อลูกค้าแนบสลิปใหม่ / รอตรวจ (Slip Uploaded)</span>
+                <span className="text-[11px] text-[#D45879]">ปล่อยว่างไว้เพื่อใช้ข้อความมาตรฐาน</span>
+              </label>
+              <textarea
+                name="slipPendingTemplate"
+                rows={3}
+                value={slipPendingTemplate}
+                onChange={(e) => setSlipPendingTemplate(e.target.value)}
+                placeholder={"💸 ลูกค้า {customerName} แนบสลิปโอนเงินแล้ว #{orderCode}\nยอดชำระ: {amount}\nสินค้า: {productName}\nตรวจสลิป: {adminUrl}"}
+                className="field !min-h-[4.5rem] text-xs font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="t-label mb-1.5 flex flex-wrap items-center justify-between gap-1 text-muted">
+                <span className="font-semibold text-[#66545A]">3. ข้อความเมื่อมีออเดอร์ใหม่ (New Order)</span>
+                <span className="text-[11px] text-[#D45879]">ปล่อยว่างไว้เพื่อใช้ข้อความมาตรฐาน</span>
+              </label>
+              <textarea
+                name="newOrderTemplate"
+                rows={3}
+                value={newOrderTemplate}
+                onChange={(e) => setNewOrderTemplate(e.target.value)}
+                placeholder={"🌸 มีออเดอร์ใหม่! #{orderCode}\nสินค้า: {productName}\nยอดชำระ: {totalPrice}\nลูกค้า: {customerName}\nดูออเดอร์: {adminUrl}"}
+                className="field !min-h-[4.5rem] text-xs font-mono"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-[#F4CBD4] bg-[#FFFAFA] p-5 sm:p-6 text-xs text-[#66545A] shadow-xs space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F8DDE3] pb-3">
+            <span className="font-bold text-[#D45879] sm:text-sm flex items-center gap-1.5">
+              <span>📌</span> วิธีนำค่าจาก LINE มาใส่ด้วยตัวเอง (ทำตามทีละขั้นได้เลยค่ะ)
+            </span>
+            <a
+              href="https://developers.line.biz/console/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-semibold text-[#D45879] hover:underline"
+            >
+              <span>เปิด LINE Developers</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </div>
+
+          <ol className="space-y-2.5 leading-relaxed text-[#66545A]">
+            <li className="flex items-start gap-2">
+              <span className="font-bold text-[#D45879] shrink-0">1.</span>
+              <span>
+                เข้าเว็บ{" "}
+                <a
+                  href="https://manager.line.biz/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-[#D45879] underline underline-offset-2"
+                >
+                  LINE Official Account Manager
+                </a>{" "}
+                ของร้าน (@742rtrqe) → ไปที่ <strong>ตั้งค่า (Settings)</strong> → เมนู <strong>Messaging API</strong> → กด <strong>เปิดใช้งาน Messaging API</strong> (หากเปิดไว้แล้วข้ามขั้นนี้ได้เลยค่ะ)
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="font-bold text-[#D45879] shrink-0">2.</span>
+              <span>
+                เข้าเว็บ{" "}
+                <a
+                  href="https://developers.line.biz/console/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-[#D45879] underline underline-offset-2"
+                >
+                  LINE Developers Console
+                </a>{" "}
+                คลิกเลือก Provider และ Channel ของร้าน
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="font-bold text-[#D45879] shrink-0">3.</span>
+              <span>
+                <strong>วิธีเอา LINE Admin User ID:</strong> ดูที่แท็บ <strong>Basic settings</strong> เลื่อนลงมาล่างสุดที่หัวข้อ <strong>Your user ID</strong> จะเห็นรหัสที่ขึ้นต้นด้วยตัว U... (เช่น U89a1b2c3...) คัดลอกมาวางในช่องที่ 2 ด้านบน (อย่าลืมใช้ไลน์ส่วนตัวของแอดมินแอดเพื่อนกับ LINE ร้าน @742rtrqe ด้วยนะคะ)
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="font-bold text-[#D45879] shrink-0">4.</span>
+              <span>
+                <strong>วิธีเอา Channel Access Token:</strong> ไปที่แท็บ <strong>Messaging API</strong> เลื่อนลงมาล่างสุดที่หัวข้อ <strong>Channel access token (long-lived)</strong> กดปุ่ม <strong>Issue</strong> แล้วคัดลอกรหัสยาว ๆ มาวางในช่องที่ 1 ด้านบน
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="font-bold text-[#D45879] shrink-0">5.</span>
+              <span>
+                กดปุ่ม <strong>&ldquo;บันทึกการตั้งค่า LINE&rdquo;</strong> หรือปุ่ม <strong>&ldquo;🔔 ทดสอบส่งข้อความเข้า LINE&rdquo;</strong> ระบบจะบันทึกค่าและยิงข้อความทดสอบเข้าแชต LINE ของแอดมินทันทีค่ะ ♡
+              </span>
+            </li>
+          </ol>
+
+          <div className="mt-4 pt-3.5 border-t border-dashed border-[#F4CBD4] text-[11px] leading-relaxed text-[#8D6874]">
+            <span className="font-semibold text-[#66545A]">💡 ทางเลือกสำหรับนักพัฒนา (CLI):</span> หากต้องการตั้งผ่าน Cloudflare Secret โดยตรง สามารถรันคำสั่ง{" "}
+            <code className="rounded bg-[#FCECEF] px-1.5 py-0.5 font-mono text-[10.5px] text-[#66545A]">
+              npx wrangler secret put LINE_CHANNEL_ACCESS_TOKEN
+            </code>{" "}
+            และ{" "}
+            <code className="rounded bg-[#FCECEF] px-1.5 py-0.5 font-mono text-[10.5px] text-[#66545A]">
+              npx wrangler secret put LINE_ADMIN_USER_ID
+            </code>{" "}
+            ในเทอร์มินัลได้เช่นกันค่ะ
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
@@ -644,10 +1122,17 @@ export function SettingsManager({
             <select
               name="provider"
               value={slipProvider}
-              onChange={(e) => setSlipProvider(e.target.value as "none" | "slipok" | "easyslip")}
+              onChange={(e) => {
+                const val = e.target.value as "none" | "slip2go" | "slipok" | "easyslip";
+                setSlipProvider(val);
+                if (val === "slip2go") {
+                  setSlipAutoApprove(true);
+                }
+              }}
               className="field text-xs"
             >
               <option value="none">ตรวจ QR ธนาคาร (BOT MiniQR) + กันสลิปซ้ำในตัว (ฟรี ไม่ใช้ API)</option>
+              <option value="slip2go">Slip2Go API — ตรวจยอดจริง &amp; สลิปธนาคารอัตโนมัติ (แนะนำ)</option>
               <option value="slipok">SlipOK API — ตรวจยอดจริงและชื่อบัญชีรับโอนจากธนาคาร</option>
               <option value="easyslip">EasySlip API — ตรวจยอดจริงและชื่อบัญชีรับโอนจากธนาคาร</option>
             </select>
@@ -666,13 +1151,28 @@ export function SettingsManager({
           ) : (
             <input type="hidden" name="branchId" value={slipVerifySummary.branchId} />
           )}
+
+          <input type="hidden" name="apiUrl" value={slipVerifySummary.apiUrl || "https://api.slip2go.com"} />
         </div>
+
+        {slipProvider === "slip2go" ? (
+          <div className="rounded-xl border border-[#F8DDE3] bg-[#FFF5F7] p-3.5 text-xs text-[#8D6874] space-y-1.5">
+            <p className="font-semibold text-[#66545A]">📌 วิธีเอา API Secret Key จาก Slip2Go:</p>
+            <p>1. เข้าเว็บไซต์ <a href="https://app.slip2go.com" target="_blank" rel="noreferrer" className="underline font-medium text-[#D9889B]">app.slip2go.com</a> แล้วเข้าสู่ระบบหรือสมัครสมาชิก</p>
+            <p>2. ไปที่เมนู <strong>API Connect</strong> แล้วกดคัดลอก <strong>API Secret Key</strong></p>
+            <p>3. นำมากรอกในช่องด้านล่าง แล้วกด &quot;บันทึกการตั้งค่าตรวจสลิป&quot; ได้ทันทีค่ะ</p>
+          </div>
+        ) : null}
 
         {slipProvider !== "none" ? (
           <div className="space-y-4">
             <div>
               <label className="t-label mb-1.5 block text-muted">
-                {slipProvider === "slipok" ? "SlipOK API Key (x-authorization)" : "EasySlip Access Token (Bearer)"}{" "}
+                {slipProvider === "slip2go"
+                  ? "Slip2Go API Secret Key (Bearer)"
+                  : slipProvider === "slipok"
+                    ? "SlipOK API Key (x-authorization)"
+                    : "EasySlip Access Token (Bearer)"}{" "}
                 {slipVerifySummary.hasApiKey ? "· บันทึกไว้แล้ว" : ""}
               </label>
               <input

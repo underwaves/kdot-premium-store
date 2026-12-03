@@ -66,9 +66,9 @@ export function PageHeader({
   return (
     <header className="container-x pt-10 pb-10 md:pt-16 md:pb-14">
       <div className="flex items-center justify-between gap-4 border-b border-[#F4CBD4] pb-3.5">
-        <span className="t-label flex items-center gap-2 text-[#66545A]">
+        <span className="t-label flex min-w-0 flex-1 items-start gap-2 text-[#66545A] sm:items-center">
           <SakuraIcon className="size-3.5 text-[#D99CAC]" />
-          <span>
+          <span className="min-w-0 whitespace-normal leading-relaxed">
             Nº {no} — {eyebrow}
           </span>
         </span>

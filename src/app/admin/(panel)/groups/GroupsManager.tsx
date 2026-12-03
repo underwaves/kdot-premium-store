@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { StatusBanner, StringListEditor } from "@/components/admin/AdminUi";
 import { ImageUploadField } from "@/components/admin/ImageUploadField";
@@ -43,6 +43,15 @@ export function GroupsManager({ categories, groups }: { categories: GroupCategor
   const [catDraft, setCatDraft] = useState<CatDraft | null>(null);
   const [status, setStatus] = useState<ActionState | null>(null);
   const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (!draft) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDraft(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [draft]);
 
   const submitGroup = (e: React.FormEvent) => {
     e.preventDefault();
@@ -200,161 +209,204 @@ export function GroupsManager({ categories, groups }: { categories: GroupCategor
         </div>
 
         {draft ? (
-          <form onSubmit={submitGroup} className="mt-6 space-y-5 rounded-2xl border border-line-strong bg-paper p-5 sm:p-6">
-            <div className="flex items-center justify-between border-b border-line pb-3">
-              <h3 className="t-headline text-lg">{draft.id ? "แก้ไขตัวอย่างกลุ่ม" : "เพิ่มตัวอย่างกลุ่มใหม่"}</h3>
-              <button type="button" onClick={() => setDraft(null)} className="text-sm text-muted">
-                ✕
-              </button>
-            </div>
-
-            <div className="grid gap-6 lg:grid-cols-12">
-              <div className="lg:col-span-5">
-                <ImageUploadField
-                  label="ภาพหน้าปกกลุ่ม (16:10)"
-                  value={draft.coverKey}
-                  onChange={(m) =>
-                    setDraft({
-                      ...draft,
-                      coverKey: m?.key ?? null,
-                      coverWidth: m?.width ?? null,
-                      coverHeight: m?.height ?? null,
-                    })
-                  }
-                />
-              </div>
-
-              <div className="space-y-4 lg:col-span-7">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="t-label mb-1 block text-muted">ชื่อกลุ่มหรือบริการ *</label>
-                    <input
-                      required
-                      className="field"
-                      value={draft.name}
-                      onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className="t-label mb-1 block text-muted">หมวดหมู่</label>
-                    <select
-                      className="field"
-                      value={draft.categoryId ?? ""}
-                      onChange={(e) =>
-                        setDraft({ ...draft, categoryId: e.target.value ? Number(e.target.value) : null })
-                      }
-                    >
-                      <option value="">ไม่ระบุหมวดหมู่</option>
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="t-label mb-1 block text-muted">สถานะการให้บริการ</label>
-                    <select
-                      className="field"
-                      value={draft.status}
-                      onChange={(e) => setDraft({ ...draft, status: e.target.value as GroupDraft["status"] })}
-                    >
-                      <option value="open">เปิดให้บริการ</option>
-                      <option value="limited">ที่ว่างจำกัด</option>
-                      <option value="full">เต็มแล้ว</option>
-                      <option value="closed">ปิดให้บริการ</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="t-label mb-1 block text-muted">ลำดับแสดงผล</label>
-                    <input
-                      type="number"
-                      min={0}
-                      className="field"
-                      value={draft.sortOrder}
-                      onChange={(e) => setDraft({ ...draft, sortOrder: Number(e.target.value) })}
-                    />
-                  </div>
-                </div>
-
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6 backdrop-blur-sm animate-in fade-in duration-150"
+            onClick={() => setDraft(null)}
+          >
+            <div
+              className="relative flex flex-col w-full max-w-4xl max-h-[92vh] rounded-3xl border border-line-strong bg-paper shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div className="flex items-center justify-between border-b border-line bg-surface/95 px-5 py-4 sm:px-6 backdrop-blur">
                 <div>
-                  <label className="t-label mb-1 block text-muted">คำอธิบาย</label>
-                  <textarea
-                    className="field !min-h-[4.5rem]"
-                    value={draft.description}
-                    onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-                  />
+                  <h3 className="t-headline text-lg sm:text-xl font-bold">
+                    {draft.id ? "แก้ไขตัวอย่างกลุ่ม" : "เพิ่มตัวอย่างกลุ่มใหม่"}
+                  </h3>
+                  <p className="text-xs text-muted">
+                    {draft.id ? `กำลังแก้ไขกลุ่ม #${draft.id}` : "กรอกข้อมูลตัวอย่างกลุ่มบริการใหม่"}
+                  </p>
                 </div>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="t-label mb-1 block text-muted">ลิงก์ Google Drive (ปุ่มในป้อปอัพ)</label>
-                    <input
-                      className="field"
-                      placeholder="https://drive.google.com/drive/folders/..."
-                      value={draft.driveUrl}
-                      onChange={(e) => setDraft({ ...draft, driveUrl: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className="t-label mb-1 block text-muted">ข้อความปุ่ม Google Drive</label>
-                    <input
-                      className="field"
-                      placeholder="เปิดดูใน Google Drive"
-                      value={draft.driveLabel}
-                      onChange={(e) => setDraft({ ...draft, driveLabel: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="t-label mb-1 block text-muted">ข้อความปุ่มติดต่อ</label>
-                    <input
-                      className="field"
-                      placeholder="ติดต่อสอบถามเพิ่มเติม"
-                      value={draft.ctaLabel}
-                      onChange={(e) => setDraft({ ...draft, ctaLabel: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className="t-label mb-1 block text-muted">ลิงก์ปุ่ม (เช่น /contact หรือ https://line.me/...)</label>
-                    <input
-                      className="field"
-                      placeholder="/contact"
-                      value={draft.ctaUrl}
-                      onChange={(e) => setDraft({ ...draft, ctaUrl: e.target.value })}
-                    />
-                  </div>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setDraft(null)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-paper text-muted hover:bg-surface-2 hover:text-foreground transition-colors"
+                  aria-label="ปิดหน้าต่าง"
+                >
+                  ✕
+                </button>
               </div>
+
+              {/* Modal Scrollable Body */}
+              <form onSubmit={submitGroup} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
+                {status ? <StatusBanner state={status} /> : null}
+
+                <div className="grid gap-6 lg:grid-cols-12">
+                  <div className="lg:col-span-5">
+                    <ImageUploadField
+                      label="ภาพหน้าปกกลุ่ม (16:10)"
+                      value={draft.coverKey}
+                      onChange={(m) =>
+                        setDraft({
+                          ...draft,
+                          coverKey: m?.key ?? null,
+                          coverWidth: m?.width ?? null,
+                          coverHeight: m?.height ?? null,
+                        })
+                      }
+                    />
+                  </div>
+
+                  <div className="space-y-4 lg:col-span-7">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="t-label mb-1 block text-muted">ชื่อกลุ่มหรือบริการ *</label>
+                        <input
+                          required
+                          className="field"
+                          value={draft.name}
+                          onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                        />
+                      </div>
+                      <div>
+                        <label className="t-label mb-1 block text-muted">หมวดหมู่</label>
+                        <select
+                          className="field"
+                          value={draft.categoryId ?? ""}
+                          onChange={(e) =>
+                            setDraft({ ...draft, categoryId: e.target.value ? Number(e.target.value) : null })
+                          }
+                        >
+                          <option value="">ไม่ระบุหมวดหมู่</option>
+                          {categories.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="t-label mb-1 block text-muted">สถานะการให้บริการ</label>
+                        <select
+                          className="field"
+                          value={draft.status}
+                          onChange={(e) => setDraft({ ...draft, status: e.target.value as GroupDraft["status"] })}
+                        >
+                          <option value="open">เปิดให้บริการ</option>
+                          <option value="limited">ที่ว่างจำกัด</option>
+                          <option value="full">เต็มแล้ว</option>
+                          <option value="closed">ปิดให้บริการ</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="t-label mb-1 block text-muted">ลำดับแสดงผล</label>
+                        <input
+                          type="number"
+                          min={0}
+                          className="field"
+                          value={draft.sortOrder}
+                          onChange={(e) => setDraft({ ...draft, sortOrder: Number(e.target.value) })}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="t-label mb-1 block text-muted">คำอธิบาย</label>
+                      <textarea
+                        className="field !min-h-[4.5rem]"
+                        value={draft.description}
+                        onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+                      />
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="t-label mb-1 block text-muted">ลิงก์ Google Drive (ปุ่มในป๊อปอัพ)</label>
+                        <input
+                          className="field"
+                          placeholder="https://drive.google.com/drive/folders/..."
+                          value={draft.driveUrl}
+                          onChange={(e) => setDraft({ ...draft, driveUrl: e.target.value })}
+                        />
+                        <p className="mt-1 text-[11px] text-muted">
+                          (ไม่บังคับ) ใส่ลิงก์เช่น https://drive.google.com/... หรือเว้นว่างไว้ได้
+                        </p>
+                      </div>
+                      <div>
+                        <label className="t-label mb-1 block text-muted">ข้อความปุ่ม Google Drive</label>
+                        <input
+                          className="field"
+                          placeholder="เปิดดูใน Google Drive"
+                          value={draft.driveLabel}
+                          onChange={(e) => setDraft({ ...draft, driveLabel: e.target.value })}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="t-label mb-1 block text-muted">ข้อความปุ่มติดต่อ</label>
+                        <input
+                          className="field"
+                          placeholder="ติดต่อสอบถามเพิ่มเติม"
+                          value={draft.ctaLabel}
+                          onChange={(e) => setDraft({ ...draft, ctaLabel: e.target.value })}
+                        />
+                      </div>
+                      <div>
+                        <label className="t-label mb-1 block text-muted">ลิงก์ปุ่มติดต่อ (เช่น /contact หรือ https://line.me/...)</label>
+                        <input
+                          className="field"
+                          placeholder="/contact"
+                          value={draft.ctaUrl}
+                          onChange={(e) => setDraft({ ...draft, ctaUrl: e.target.value })}
+                        />
+                        <p className="mt-1 text-[11px] text-muted">
+                          (ไม่บังคับ) ใส่ลิงก์เช่น /contact หรือ https://line.me/...
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <StringListEditor
+                  label="รายละเอียดที่ต้องการให้ลูกค้าทราบ"
+                  items={draft.details}
+                  onChange={(details) => setDraft({ ...draft, details })}
+                  placeholder="เช่น อัปเดตแอปสม่ำเสมอ, มีแอดมินดูแลตลอดอายุการใช้งาน..."
+                />
+
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    checked={draft.isPublished}
+                    onChange={(e) => setDraft({ ...draft, isPublished: e.target.checked })}
+                  />
+                  เผยแพร่บนหน้าร้าน
+                </label>
+
+                {status ? <StatusBanner state={status} /> : null}
+
+                {/* Sticky Action Footer */}
+                <div className="sticky bottom-0 -mx-5 -mb-6 sm:-mx-6 sm:-mb-6 flex items-center justify-end gap-3 border-t border-line bg-surface/95 px-5 py-4 sm:px-6 backdrop-blur shadow-lg">
+                  <button
+                    type="button"
+                    onClick={() => setDraft(null)}
+                    className="btn btn-ghost min-h-10 px-4 text-xs sm:text-sm"
+                  >
+                    ยกเลิก
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={pending}
+                    className="btn btn-primary min-h-10 px-6 text-xs sm:text-sm font-semibold shadow-sm"
+                  >
+                    {pending ? "กำลังบันทึก..." : "บันทึกตัวอย่างกลุ่ม"}
+                  </button>
+                </div>
+              </form>
             </div>
-
-            <StringListEditor
-              label="รายละเอียดที่ต้องการให้ลูกค้าทราบ"
-              items={draft.details}
-              onChange={(details) => setDraft({ ...draft, details })}
-              placeholder="เช่น อัปเดตแอปสม่ำเสมอ, มีแอดมินดูแลตลอดอายุการใช้งาน..."
-            />
-
-            <label className="flex items-center gap-2 text-sm font-medium">
-              <input
-                type="checkbox"
-                checked={draft.isPublished}
-                onChange={(e) => setDraft({ ...draft, isPublished: e.target.checked })}
-              />
-              เผยแพร่บนหน้าร้าน
-            </label>
-
-            <div className="flex justify-end gap-2 border-t border-line pt-4">
-              <button type="button" onClick={() => setDraft(null)} className="btn btn-ghost min-h-10 px-4 text-xs">
-                ยกเลิก
-              </button>
-              <button type="submit" disabled={pending} className="btn btn-primary min-h-10 px-5 text-xs">
-                {pending ? "กำลังบันทึก..." : "บันทึกตัวอย่างกลุ่ม"}
-              </button>
-            </div>
-          </form>
+          </div>
         ) : null}
 
         {groups.length === 0 ? (

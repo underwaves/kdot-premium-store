@@ -11,7 +11,18 @@ export const DEFAULT_LINE_CONFIG: LineNotifyConfig = {
   useBroadcast: true,
   notifyOnNewOrder: true,
   notifyOnSlipUpload: true,
+  slipApprovedTemplate: "",
+  slipPendingTemplate: "",
+  newOrderTemplate: "",
 };
+
+export function renderTemplate(template: string, vars: Record<string, string | number>): string {
+  let result = template;
+  for (const [key, val] of Object.entries(vars)) {
+    result = result.replaceAll(new RegExp(`\\{${key}\\}`, "gi"), String(val));
+  }
+  return result;
+}
 
 export type LineMessagePayload =
   | { type: "text"; text: string }
@@ -37,6 +48,9 @@ export async function resolveEffectiveLineConfig(): Promise<LineNotifyConfig> {
     useBroadcast: stored?.useBroadcast ?? !Boolean(stored?.targetId || envTarget),
     notifyOnNewOrder: stored?.notifyOnNewOrder ?? true,
     notifyOnSlipUpload: stored?.notifyOnSlipUpload ?? true,
+    slipApprovedTemplate: stored?.slipApprovedTemplate ?? "",
+    slipPendingTemplate: stored?.slipPendingTemplate ?? "",
+    newOrderTemplate: stored?.newOrderTemplate ?? "",
   };
 }
 
@@ -87,52 +101,134 @@ export async function sendLineMessages(
   }
 }
 
+export function getSafeSiteOrigin(origin?: string): string {
+  if (origin && origin.startsWith("https://") && !origin.includes("localhost")) {
+    return origin.replace(/\/+$/, "");
+  }
+  const envUrl = process.env.SITE_URL;
+  if (envUrl && envUrl.startsWith("https://") && !envUrl.includes("localhost")) {
+    return envUrl.replace(/\/+$/, "");
+  }
+  return "https://makiyano.wo-nad.workers.dev";
+}
+
 export async function notifyLineNewOrder(order: AppOrder, siteOrigin: string) {
   const cfg = await resolveEffectiveLineConfig();
   if (!cfg.enabled || !cfg.notifyOnNewOrder || !cfg.channelAccessToken) return;
 
-  const lines = [
-    `🌸 มีออเดอร์ใหม่! #${order.orderCode}`,
-    `สินค้า: ${order.productName} (${order.planLabel} × ${order.quantity})`,
-    `ยอดชำระ: ${formatPrice(order.totalPrice)}`,
-    `ลูกค้า: ${order.customerName}`,
-    `ติดต่อ: ${order.contactInfo}`,
-    ...(order.note ? [`หมายเหตุ: ${order.note}`] : []),
-    `ดูออเดอร์: ${siteOrigin}/admin/orders`,
-  ];
+  const safeOrigin = getSafeSiteOrigin(siteOrigin);
+  const adminUrl = `${safeOrigin}/admin/orders`;
+  const vars: Record<string, string | number> = {
+    orderCode: order.orderCode,
+    productName: order.productName,
+    planLabel: order.planLabel,
+    quantity: order.quantity,
+    totalPrice: formatPrice(order.totalPrice),
+    amount: formatPrice(order.totalPrice),
+    customerName: order.customerName,
+    name: order.customerName,
+    contactInfo: order.contactInfo,
+    note: order.note || "-",
+    adminUrl,
+  };
 
-  await sendLineMessages([{ type: "text", text: lines.join("\n") }], cfg);
+  let text: string;
+  if (cfg.newOrderTemplate && cfg.newOrderTemplate.trim()) {
+    text = renderTemplate(cfg.newOrderTemplate.trim(), vars);
+  } else {
+    const lines = [
+      `🌸 มีออเดอร์ใหม่! #${order.orderCode}`,
+      `สินค้า: ${order.productName} (${order.planLabel} × ${order.quantity})`,
+      `ยอดชำระ: ${formatPrice(order.totalPrice)}`,
+      `ลูกค้า: ${order.customerName}`,
+      `ติดต่อ: ${order.contactInfo}`,
+      ...(order.note ? [`หมายเหตุ: ${order.note}`] : []),
+      `ดูออเดอร์: ${adminUrl}`,
+    ];
+    text = lines.join("\n");
+  }
+
+  const res = await sendLineMessages([{ type: "text", text }], cfg);
+  if (!res.ok) {
+    console.error("[LINE Notify] Failed to send new order alert:", res.error);
+  }
 }
 
 export async function notifyLineSlipUploaded(order: AppOrder, siteOrigin: string, slipKey: string) {
   const cfg = await resolveEffectiveLineConfig();
   if (!cfg.enabled || !cfg.notifyOnSlipUpload || !cfg.channelAccessToken) return;
 
-  const amountLine =
+  const safeOrigin = getSafeSiteOrigin(siteOrigin);
+  const isMatched = order.slipStatus === "approved" || order.slipVerifyStatus === "verified_bank";
+  const adminUrl = `${safeOrigin}/admin/orders`;
+  const amountStr =
     typeof order.slipAmount === "number" && order.slipAmount > 0
-      ? `ยอดที่ลูกค้ากรอกในสลิป: ${formatPrice(order.slipAmount)} (ยอดบิล ${formatPrice(order.totalPrice)})`
-      : `ยอดบิล: ${formatPrice(order.totalPrice)}`;
+      ? formatPrice(order.slipAmount)
+      : formatPrice(order.totalPrice);
+  const verifyDetailStr = order.slipVerifyDetail || (isMatched ? "สลิปตรงและถูกต้อง" : "รอตรวจสอบ");
+  const statusStr = order.slipStatus === "approved" ? "อนุมัติออเดอร์เรียบร้อยแล้ว ✓" : "รอแอดมินตรวจสอบ";
 
-  const verifyLine =
-    order.slipVerifyDetail
-      ? `ผลตรวจอัตโนมัติ: ${order.slipVerifyStatus === "verified_bank" || order.slipVerifyStatus === "qr_valid" ? "✓" : "⚠"} ${order.slipVerifyDetail}`
+  const vars: Record<string, string | number> = {
+    customerName: order.customerName,
+    name: order.customerName,
+    amount: amountStr,
+    totalPrice: formatPrice(order.totalPrice),
+    orderCode: order.orderCode,
+    productName: order.productName,
+    planLabel: order.planLabel,
+    quantity: order.quantity,
+    contactInfo: order.contactInfo,
+    verifyDetail: verifyDetailStr,
+    status: statusStr,
+    adminUrl,
+  };
+
+  let text: string;
+  const customTpl = isMatched ? cfg.slipApprovedTemplate : cfg.slipPendingTemplate;
+
+  if (customTpl && customTpl.trim()) {
+    text = renderTemplate(customTpl.trim(), vars);
+  } else {
+    const headerLine = isMatched
+      ? `✅ ลูกค้า ${order.customerName} จ่ายแล้ว สลิปตรง`
+      : `💸 ลูกค้าแนบสลิปโอนเงินแล้ว #${order.orderCode}`;
+
+    const amountLine =
+      typeof order.slipAmount === "number" && order.slipAmount > 0
+        ? `ยอดชำระ: ${formatPrice(order.slipAmount)} (ยอดบิล ${formatPrice(order.totalPrice)})`
+        : `ยอดบิล: ${formatPrice(order.totalPrice)}`;
+
+    const verifyLine = order.slipVerifyDetail
+      ? `ผลตรวจสลิป: ${isMatched ? "✓" : "⚠"} ${order.slipVerifyDetail}`
       : null;
 
-  const lines = [
-    `💸 ลูกค้าแนบสลิปโอนเงินแล้ว! #${order.orderCode}`,
-    `สินค้า: ${order.productName} (${order.planLabel} × ${order.quantity})`,
-    amountLine,
-    ...(verifyLine ? [verifyLine] : []),
-    ...(order.slipStatus === "approved" ? ["สถานะ: อนุมัติอัตโนมัติแล้ว ✓"] : []),
-    `ลูกค้า: ${order.customerName} (${order.contactInfo})`,
-    `ตรวจสลิป & อนุมัติ: ${siteOrigin}/admin/orders`,
-  ];
+    const lines = [
+      headerLine,
+      `รหัสออเดอร์: #${order.orderCode}`,
+      `สินค้า: ${order.productName} (${order.planLabel} × ${order.quantity})`,
+      amountLine,
+      ...(verifyLine ? [verifyLine] : []),
+      `สถานะ: ${statusStr}`,
+      `ลูกค้า: ${order.customerName} (${order.contactInfo})`,
+      `ตรวจสลิป & จัดการออเดอร์: ${adminUrl}`,
+    ];
+    text = lines.join("\n");
+  }
 
-  const messages: LineMessagePayload[] = [{ type: "text", text: lines.join("\n") }];
-  if (siteOrigin.startsWith("https://") && slipKey) {
-    const url = `${siteOrigin}/media/${slipKey}`;
+  const messages: LineMessagePayload[] = [{ type: "text", text }];
+  if (slipKey) {
+    const url = `${safeOrigin}/media/${slipKey}`;
     messages.push({ type: "image", originalContentUrl: url, previewImageUrl: url });
   }
 
-  await sendLineMessages(messages, cfg);
+  const res = await sendLineMessages(messages, cfg);
+  if (!res.ok) {
+    console.warn("[LINE Notify] Failed to send slip upload message:", res.error, "- Attempting fallback to text-only");
+    if (messages.length > 1) {
+      const retryRes = await sendLineMessages([{ type: "text", text }], cfg);
+      if (!retryRes.ok) {
+        console.error("[LINE Notify] Failed to send fallback text message:", retryRes.error);
+      }
+    }
+  }
 }

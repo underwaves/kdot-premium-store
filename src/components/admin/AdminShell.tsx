@@ -100,22 +100,22 @@ export function AdminShell({
       </aside>
 
       {/* Mobile header */}
-      <div className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-paper/90 px-4 py-3 backdrop-blur-md lg:hidden">
-        <div className="flex items-center gap-2.5">
+      <div className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-line bg-paper/90 px-3 py-3 backdrop-blur-md sm:px-4 lg:hidden">
+        <div className="flex min-w-0 items-center gap-2.5">
           <BrandMark name={shopName} logoUrl={logoUrl} size={30} />
-          <div>
-            <p className="t-headline text-sm">{shopName}</p>
+          <div className="min-w-0">
+            <p className="t-headline truncate text-sm">{shopName}</p>
             <p className="t-label text-[0.62rem] text-[#8D6874]">Admin</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Link href="/" target="_blank" className="chip min-h-9 px-3 text-xs">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <Link href="/" target="_blank" className="chip min-h-9 px-2.5 text-[11px] sm:px-3 sm:text-xs">
             หน้าร้าน ↗
           </Link>
           <button
             type="button"
             onClick={() => setDrawerOpen((v) => !v)}
-            className="chip min-h-9 px-3 text-xs"
+            className="chip min-h-9 px-2.5 text-[11px] sm:px-3 sm:text-xs"
             aria-expanded={drawerOpen}
           >
             {drawerOpen ? "ปิด" : "เมนู"}
@@ -127,7 +127,7 @@ export function AdminShell({
       {drawerOpen ? (
         <div className="fixed inset-0 z-40 flex bg-[#66545A]/35 backdrop-blur-xs lg:hidden" onClick={() => setDrawerOpen(false)}>
           <div
-            className="flex h-full w-72 flex-col justify-between overflow-y-auto border-r border-line-strong bg-paper p-5 shadow-xl"
+            className="flex h-full w-[min(18rem,calc(100vw-1rem))] flex-col justify-between overflow-y-auto border-r border-line-strong bg-paper p-5 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="space-y-4">

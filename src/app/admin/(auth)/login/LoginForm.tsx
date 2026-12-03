@@ -22,7 +22,7 @@ export function LoginForm() {
           type="email"
           required
           autoComplete="email"
-          placeholder="admin@example.com"
+          placeholder="กรอกอีเมลผู้ดูแล"
           className="field"
         />
       </div>

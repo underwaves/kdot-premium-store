@@ -183,6 +183,174 @@ async function verifyWithExternalApi(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
+    if (config.provider === "slip2go") {
+      const baseUrl = (config.apiUrl || "https://api.slip2go.com").replace(/\/+$/, "");
+      const secret = config.apiKey.trim();
+      const ext = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+
+      let res: Response | null = null;
+
+      // 1. If QR string was decoded, try qr-code endpoint
+      if (qrRaw) {
+        const qrEndpoint = `${baseUrl}/api/verify-slip/qr-code/info`;
+        res = await fetch(qrEndpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-secret": secret,
+            Authorization: `Bearer ${secret}`,
+          },
+          body: JSON.stringify({ payload: { qrCode: qrRaw }, qrCode: qrRaw }),
+          signal: controller.signal,
+        }).catch(() => null);
+
+        // Fallback to simple { payload: qrRaw } if 400
+        if (res && !res.ok && res.status === 400) {
+          res = await fetch(qrEndpoint, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-api-secret": secret,
+              Authorization: `Bearer ${secret}`,
+            },
+            body: JSON.stringify({ payload: qrRaw }),
+            signal: controller.signal,
+          }).catch(() => null);
+        }
+      }
+
+      // 2. If no QR or qr-code endpoint failed to connect/find slip, try qr-image endpoint
+      if (!res || !res.ok) {
+        const imgEndpoint = `${baseUrl}/api/verify-slip/qr-image/info`;
+        const base64 = Buffer.from(bytes).toString("base64");
+
+        // Try JSON base64 image
+        res = await fetch(imgEndpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-secret": secret,
+            Authorization: `Bearer ${secret}`,
+          },
+          body: JSON.stringify({ image: base64, payload: { image: base64 } }),
+          signal: controller.signal,
+        }).catch(() => null);
+
+        // Fallback to FormData multipart if JSON was rejected
+        if (!res || (!res.ok && res.status === 400)) {
+          const form = new FormData();
+          form.append("file", new Blob([bytes], { type: contentType }), `slip.${ext}`);
+          form.append("image", new Blob([bytes], { type: contentType }), `slip.${ext}`);
+          res = await fetch(imgEndpoint, {
+            method: "POST",
+            headers: {
+              "x-api-secret": secret,
+              Authorization: `Bearer ${secret}`,
+            },
+            body: form,
+            signal: controller.signal,
+          }).catch(() => null);
+        }
+      }
+
+      if (!res) {
+        return {
+          ok: false,
+          verified: false,
+          amount: null,
+          transRef: null,
+          senderBank: null,
+          receiverAccount: null,
+          receiverName: null,
+          message: "ไม่สามารถเชื่อมต่อไปยัง Slip2Go ได้ กรุณาตรวจสอบการเชื่อมต่อ",
+        };
+      }
+
+      const json = (await res.json().catch(() => null)) as {
+        code?: string | number;
+        status?: string | number;
+        success?: boolean;
+        message?: string;
+        data?: {
+          referenceId?: string;
+          transRef?: string;
+          amount?: number | { amount?: number };
+          sender?: {
+            name?: string;
+            bank?: { id?: string; name?: string; short?: string };
+            account?: { no?: string; value?: string };
+          };
+          receiver?: {
+            name?: string;
+            displayName?: string;
+            bank?: { id?: string; name?: string; short?: string };
+            account?: {
+              no?: string;
+              value?: string;
+              bank?: { account?: string };
+              proxy?: { account?: string; value?: string };
+            };
+          };
+          sendingBank?: string;
+        };
+      } | null;
+
+      const isSuccess =
+        res.ok &&
+        (json?.code === "200000" ||
+          json?.code === 200 ||
+          json?.status === "success" ||
+          json?.status === 200 ||
+          json?.success === true ||
+          Boolean(json?.data?.transRef));
+
+      if (!isSuccess || !json?.data) {
+        return {
+          ok: false,
+          verified: false,
+          amount: null,
+          transRef: null,
+          senderBank: null,
+          receiverAccount: null,
+          receiverName: null,
+          message: json?.message || `Slip2Go ปฏิเสธสลิป (HTTP ${res.status})`,
+        };
+      }
+
+      const d = json.data;
+      const bankCode = d.sender?.bank?.id ?? d.sendingBank ?? "";
+      const senderBankName =
+        d.sender?.bank?.name ?? d.sender?.bank?.short ?? THAI_BANK_NAMES[bankCode] ?? (bankCode || null);
+
+      const receiverAcc =
+        d.receiver?.account?.no ??
+        d.receiver?.account?.value ??
+        d.receiver?.account?.bank?.account ??
+        d.receiver?.account?.proxy?.account ??
+        d.receiver?.account?.proxy?.value ??
+        null;
+
+      const receiverName = d.receiver?.name ?? d.receiver?.displayName ?? null;
+
+      const amt =
+        typeof d.amount === "number"
+          ? d.amount
+          : typeof d.amount?.amount === "number"
+            ? d.amount.amount
+            : null;
+
+      return {
+        ok: true,
+        verified: true,
+        amount: amt,
+        transRef: d.transRef ?? null,
+        senderBank: senderBankName,
+        receiverAccount: receiverAcc,
+        receiverName: receiverName,
+        message: "Slip2Go ยืนยันข้อมูลจากธนาคารสำเร็จ",
+      };
+    }
+
     if (config.provider === "slipok") {
       if (!config.branchId.trim()) return null;
       const endpoint = `https://api.slipok.com/api/line/apikey/${encodeURIComponent(config.branchId.trim())}`;
@@ -243,35 +411,78 @@ async function verifyWithExternalApi(
     }
 
     if (config.provider === "easyslip") {
-      const endpoint = "https://developer.easyslip.com/api/v1/verify";
-      const form = new FormData();
-      const ext = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
-      form.append("file", new Blob([bytes], { type: contentType }), `slip.${ext}`);
+      let res: Response | null = null;
 
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${config.apiKey.trim()}` },
-        body: form,
-        signal: controller.signal,
-      });
+      // 1. If QR payload is extracted, try fast QR payload verify first
+      if (qrRaw) {
+        res = await fetch("https://api.easyslip.com/v2/verify/bank", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${config.apiKey.trim()}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ payload: qrRaw }),
+          signal: controller.signal,
+        }).catch(() => null);
+
+        if (!res || !res.ok) {
+          res = await fetch(`https://developer.easyslip.com/api/v1/verify?payload=${encodeURIComponent(qrRaw)}`, {
+            method: "GET",
+            headers: { Authorization: `Bearer ${config.apiKey.trim()}` },
+            signal: controller.signal,
+          }).catch(() => null);
+        }
+      }
+
+      // 2. If no QR or payload verify didn't succeed, fallback to image upload
+      if (!res || !res.ok) {
+        const endpoint = "https://developer.easyslip.com/api/v1/verify";
+        const form = new FormData();
+        const ext = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+        form.append("file", new Blob([bytes], { type: contentType }), `slip.${ext}`);
+
+        res = await fetch(endpoint, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${config.apiKey.trim()}` },
+          body: form,
+          signal: controller.signal,
+        }).catch(() => null);
+      }
+
+      if (!res) {
+        return {
+          ok: false,
+          verified: false,
+          amount: null,
+          transRef: null,
+          senderBank: null,
+          receiverAccount: null,
+          receiverName: null,
+          message: "ไม่สามารถเชื่อมต่อไปยัง EasySlip ได้ กรุณาตรวจสอบการเชื่อมต่อ",
+        };
+      }
+
       const json = (await res.json().catch(() => null)) as {
         status?: number;
+        code?: number | string;
         message?: string;
         data?: {
           transRef?: string;
-          amount?: { amount?: number };
+          amount?: number | { amount?: number };
           sender?: { bank?: { id?: string; short?: string; name?: string } };
           receiver?: {
             account?: {
-              name?: { th?: string; en?: string };
+              name?: { th?: string; en?: string } | string;
               bank?: { account?: string };
               proxy?: { account?: string };
             };
+            name?: string;
           };
         };
       } | null;
 
-      if (!res.ok || json?.status !== 200 || !json.data) {
+      const isOk = res.ok && (json?.status === 200 || json?.code === 200 || Boolean(json?.data?.transRef));
+      if (!isOk || !json?.data) {
         return {
           ok: false,
           verified: false,
@@ -285,14 +496,26 @@ async function verifyWithExternalApi(
       }
 
       const d = json.data;
+      const amountVal =
+        typeof d.amount === "number"
+          ? d.amount
+          : typeof d.amount?.amount === "number"
+            ? d.amount.amount
+            : null;
+
+      const receiverNameVal =
+        typeof d.receiver?.account?.name === "string"
+          ? d.receiver.account.name
+          : d.receiver?.account?.name?.th ?? d.receiver?.account?.name?.en ?? d.receiver?.name ?? null;
+
       return {
         ok: true,
         verified: true,
-        amount: typeof d.amount?.amount === "number" ? d.amount.amount : null,
+        amount: amountVal,
         transRef: d.transRef ?? null,
         senderBank: d.sender?.bank?.name ?? d.sender?.bank?.short ?? null,
         receiverAccount: d.receiver?.account?.bank?.account ?? d.receiver?.account?.proxy?.account ?? null,
-        receiverName: d.receiver?.account?.name?.th ?? d.receiver?.account?.name?.en ?? null,
+        receiverName: receiverNameVal,
         message: "EasySlip ยืนยันข้อมูลจากธนาคารสำเร็จ",
       };
     }
@@ -425,6 +648,39 @@ export async function verifyUploadedSlip(params: {
 
     if (apiResult) {
       if (!apiResult.ok || !apiResult.verified) {
+        const isSystemError =
+          /expired|unauthorized|forbidden|quota|credit|connect|timeout|401|403|429|500|502|503/i.test(
+            apiResult.message,
+          );
+
+        if (isSystemError) {
+          console.warn(
+            `[SlipVerify] External provider (${params.verifyConfig.provider}) unavailable: ${apiResult.message}. Falling back to internal MiniQR.`,
+          );
+          if (parsedQr?.isBankSlipQr) {
+            return {
+              slipHash,
+              slipTransRef: candidateTransRef,
+              slipSenderBank: parsedQr.bankName ?? "",
+              slipVerifyStatus: "qr_valid",
+              slipVerifyDetail: `${parsedQr.reason} (${params.verifyConfig.provider.toUpperCase()} ขัดข้อง/หมดอายุ — รอแอดมินตรวจสอบ)`,
+              detectedAmount: null,
+              shouldAutoApprove: false,
+              blockReason: null,
+            };
+          }
+          return {
+            slipHash,
+            slipTransRef: null,
+            slipSenderBank: "",
+            slipVerifyStatus: "no_qr",
+            slipVerifyDetail: `สลิปส่งเข้าระบบแล้ว (${params.verifyConfig.provider.toUpperCase()} ขัดข้อง/หมดอายุ — รอแอดมินตรวจภาพสลิปด้วยตนเอง)`,
+            detectedAmount: null,
+            shouldAutoApprove: false,
+            blockReason: null,
+          };
+        }
+
         return {
           slipHash,
           slipTransRef: candidateTransRef,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { prepareImageForUpload } from "@/lib/client-image";
 import { scanQrFromImageFile, type ClientQrScanResult } from "@/lib/client-qr";
 import type { PublicOrderSummary } from "@/lib/public-order";
 import { formatPrice, ORDER_STATUS, SLIP_STATUS, SLIP_VERIFY_STATUS } from "@/lib/site";
@@ -26,6 +27,9 @@ export function SlipUploaderBox({
   compact?: boolean;
 }) {
   const [codeInput, setCodeInput] = useState(initialOrderCode ?? "");
+  const [customerName, setCustomerName] = useState("");
+  const [contactInfo, setContactInfo] = useState("");
+  const [showSearchBox, setShowSearchBox] = useState(false);
   const [order, setOrder] = useState<PublicOrderSummary | null>(null);
   const [loadingOrder, setLoadingOrder] = useState(false);
   const [scanningQr, setScanningQr] = useState(false);
@@ -116,11 +120,7 @@ export function SlipUploaderBox({
 
   const handleUploadSlip = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetCode = (order?.orderCode || codeInput).replace(/^#/, "").trim().toUpperCase();
-    if (!targetCode) {
-      setFeedback({ type: "err", text: "กรุณากรอกรหัสออเดอร์ก่อนส่งสลิป" });
-      return;
-    }
+    const targetCode = (order?.orderCode || codeInput).replace(/^#/, "").trim().toUpperCase() || "DIRECT";
     if (!selectedFile) {
       setFeedback({ type: "err", text: "กรุณาเลือกรูปสลิปโอนเงิน" });
       return;
@@ -129,27 +129,48 @@ export function SlipUploaderBox({
     setUploading(true);
     setFeedback(null);
     try {
+      const fileToUpload = await prepareImageForUpload(selectedFile, { maxDimension: 2048, quality: 0.9 });
       const fd = new FormData();
-      fd.append("file", selectedFile);
+      fd.append("file", fileToUpload);
       if (amountInput.trim()) fd.append("slipAmount", amountInput.trim());
       if (clientQr?.raw) fd.append("qrRaw", clientQr.raw);
+      if (customerName.trim()) fd.append("customerName", customerName.trim());
+      if (contactInfo.trim()) fd.append("contactInfo", contactInfo.trim());
 
       const res = await fetch(`/api/orders/${encodeURIComponent(targetCode)}/slip`, {
         method: "POST",
         body: fd,
       });
-      const data = (await res.json()) as { order?: PublicOrderSummary; error?: string };
+
+      let data: { order?: PublicOrderSummary; error?: string } = {};
+      const ct = (res.headers.get("content-type") || "").toLowerCase();
+      if (ct.includes("application/json")) {
+        try {
+          data = await res.json();
+        } catch {
+          data = { error: "ไม่สามารถแปลงข้อมูลผลการตรวจสลิปได้" };
+        }
+      } else {
+        data = {
+          error:
+            res.status === 413
+              ? "ไฟล์รูปสลิปใหญ่เกินไป (สูงสุด 16 MB)"
+              : `เกิดข้อผิดพลาดในการส่งสลิป (${res.status})`,
+        };
+      }
+
       if (!res.ok || !data.order) {
         setFeedback({ type: "err", text: data.error || "ตรวจพบปัญหาในการส่งสลิป" });
       } else {
         setOrder(data.order);
+        setCodeInput(data.order.orderCode);
         setSelectedFile(null);
         setClientQr(null);
         if (fileRef.current) fileRef.current.value = "";
 
         const okMsg =
           data.order.slipStatus === "approved"
-            ? "ตรวจสลิปผ่าน & อนุมัติอัตโนมัติแล้ว ✓"
+            ? "ตรวจสลิปผ่าน & อนุมัติอัตโนมัติแล้ว ✓ ขอบคุณมากนะคะ"
             : data.order.slipVerifyStatus === "qr_valid"
               ? "สลิปผ่านตรวจ QR ธนาคาร ✓ แจ้งเตือนแอดมินแล้ว รอสักครู่นะคะ"
               : "ส่งสลิปเข้าระบบแล้ว ✓ แจ้งเตือนแอดมินให้ตรวจสอบเรียบร้อย";
@@ -178,7 +199,7 @@ export function SlipUploaderBox({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="font-bold text-[#66545A]">แนบสลิปโอนเงิน &amp; ตรวจสลิปอัตโนมัติ</p>
-          <p className="text-[11px] text-[#A18C91]">ระบบจะตรวจ QR ธนาคารและเช็กสลิปซ้ำให้ทันที</p>
+          <p className="text-[11px] text-[#A18C91]">ระบบจะตรวจ QR ธนาคารและเช็กสลิปอัตโนมัติให้ทันที</p>
         </div>
         {order ? (
           <button
@@ -192,26 +213,7 @@ export function SlipUploaderBox({
         ) : null}
       </div>
 
-      {/* Lookup by Order Code when not locked to an inline freshly created order */}
-      {!initialOrderCode ? (
-        <div className="mt-3 flex gap-2">
-          <input
-            value={codeInput}
-            onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-            placeholder="กรอกรหัสออเดอร์ เช่น MK-261112-XXXX"
-            className="field !min-h-9 flex-1 text-xs"
-          />
-          <button
-            type="button"
-            disabled={loadingOrder}
-            onClick={() => void fetchOrder(codeInput)}
-            className="shrink-0 rounded-full border border-[#F4CBD4] bg-[#FCECEF] px-3.5 py-1.5 text-xs font-semibold text-[#66545A] hover:bg-[#F8DDE3]"
-          >
-            {loadingOrder ? "ค้นหา..." : "ค้นหา"}
-          </button>
-        </div>
-      ) : null}
-
+      {/* Case 1: Order found / loaded */}
       {order ? (
         <div className="mt-3 space-y-3 rounded-xl border border-[#F8DDE3] bg-[#FFFAFA] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -347,7 +349,146 @@ export function SlipUploaderBox({
             </form>
           ) : null}
         </div>
-      ) : null}
+      ) : (
+        /* Case 2: Direct Slip Upload Form (always visible) */
+        <form onSubmit={handleUploadSlip} className="mt-3 space-y-3">
+          {/* Prominent Image Selection Zone */}
+          <div
+            onClick={() => fileRef.current?.click()}
+            className="group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#F4CBD4] bg-[#FFF5F7] p-5 text-center transition hover:border-[#D99CAC] hover:bg-[#FCECEF]"
+          >
+            {previewUrl ? (
+              <div className="relative">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={previewUrl}
+                  alt="ตัวอย่างสลิปที่เลือก"
+                  className="max-h-48 rounded-xl object-contain shadow-sm"
+                />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedFile(null);
+                    setClientQr(null);
+                    if (fileRef.current) fileRef.current.value = "";
+                  }}
+                  className="absolute -right-2 -top-2 flex size-6 items-center justify-center rounded-full bg-[#66545A] text-xs font-bold text-white shadow-md hover:bg-[#8D4B5A]"
+                  title="ลบรูป"
+                >
+                  ✕
+                </button>
+                <p className="mt-2 text-[11px] font-semibold text-[#8D6874] underline">
+                  แตะที่รูปเพื่อเลือกภาพสลิปใหม่
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="flex size-12 items-center justify-center rounded-full bg-white text-[#D9889B] shadow-sm transition group-hover:scale-105">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-6">
+                    <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                    <circle cx="9" cy="9" r="2" />
+                    <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+                  </svg>
+                </div>
+                <p className="mt-2.5 text-xs font-bold text-[#66545A]">
+                  + กดเพื่อเลือกรูปภาพสลิปโอนเงิน
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#A18C91]">
+                  หรือลากไฟล์ภาพสลิปมาวางที่นี่ (JPG, PNG, WebP)
+                </p>
+              </>
+            )}
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+              onChange={(e) => void handleFilePick(e.target.files?.[0] ?? null)}
+              className="hidden"
+            />
+          </div>
+
+          {/* QR Scan Status */}
+          {scanningQr ? (
+            <p className="rounded-xl border border-[#F4CBD4] bg-white px-3 py-2 text-center text-[11px] text-[#8D6874]">
+              กำลังตรวจหา QR Code บนรูปสลิป...
+            </p>
+          ) : clientQr ? (
+            clientQr.parsed?.isBankSlipQr ? (
+              <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-800">
+                ✓ {clientQr.parsed.reason}
+              </p>
+            ) : clientQr.parsed?.isPaymentRequestQr ? (
+              <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-medium text-red-700">
+                ⚠ {clientQr.parsed.reason}
+              </p>
+            ) : clientQr.raw ? (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                ⚠ {clientQr.parsed?.reason || "QR บนรูปไม่ใช่รูปแบบสลิปธนาคารไทย"}
+              </p>
+            ) : (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                ℹ ไม่พบ QR บนรูปสลิปเบื้องต้น (ระบบจะส่งให้ธนาคารและแอดมินช่วยตรวจให้อัตโนมัติค่ะ)
+              </p>
+            )
+          ) : null}
+
+          {/* Optional Form Input */}
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-[#8D6874]">
+              ชื่อของคุณ หรือ LINE ID (ไม่บังคับ)
+            </label>
+            <input
+              type="text"
+              maxLength={80}
+              value={customerName}
+              onChange={(e) => setCustomerName(e.target.value)}
+              placeholder="เช่น คุณมิ้นท์, @line"
+              className="field !min-h-9 text-xs"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={uploading || scanningQr || !selectedFile}
+            className="btn btn-primary w-full justify-center !py-2.5 text-xs font-semibold shadow-[0_6px_16px_-8px_rgba(244,203,212,0.9)] disabled:opacity-50"
+          >
+            {uploading ? "กำลังส่งและตรวจสอบสลิป..." : "แนบสลิป & ส่งตรวจอัตโนมัติ"}
+          </button>
+
+          {/* Search Previous Order Toggle */}
+          {!initialOrderCode ? (
+            <div className="pt-1 text-center">
+              <button
+                type="button"
+                onClick={() => setShowSearchBox(!showSearchBox)}
+                className="text-[11px] font-medium text-[#8D6874] underline hover:text-[#66545A]"
+              >
+                {showSearchBox ? "▲ ซ่อนช่องค้นหาออเดอร์" : "🔍 มีรหัสออเดอร์เดิม? คลิกเพื่อค้นหาสถานะ"}
+              </button>
+
+              {showSearchBox ? (
+                <div className="mt-2 flex gap-2">
+                  <input
+                    value={codeInput}
+                    onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
+                    placeholder="กรอกรหัสออเดอร์ เช่น MK-261112-XXXX"
+                    className="field !min-h-9 flex-1 text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={loadingOrder}
+                    onClick={() => void fetchOrder(codeInput)}
+                    className="shrink-0 rounded-full border border-[#F4CBD4] bg-[#FCECEF] px-3.5 py-1.5 text-xs font-semibold text-[#66545A] hover:bg-[#F8DDE3]"
+                  >
+                    {loadingOrder ? "ค้นหา..." : "ค้นหา"}
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </form>
+      )}
 
       {feedback ? (
         <p

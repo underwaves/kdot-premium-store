@@ -12,6 +12,18 @@ import { resolvePaymentConfig } from "@/lib/site";
 import { verifyUploadedSlip } from "@/lib/slip-verify";
 import { deleteMedia, MAX_UPLOAD_BYTES, putImage, sniffImageType } from "@/lib/storage";
 
+function generateOrderCode(): string {
+  const now = new Date();
+  const yy = String(now.getUTCFullYear()).slice(-2);
+  const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(now.getUTCDate()).padStart(2, "0");
+  const randBytes = crypto.getRandomValues(new Uint8Array(4));
+  const randHex = Array.from(randBytes, (b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .toUpperCase();
+  return `MK-${yy}${mm}${dd}-${randHex}`;
+}
+
 function isUniqueConstraintError(err: unknown): string | null {
   const msg =
     err instanceof Error
@@ -58,11 +70,11 @@ export async function POST(
     return NextResponse.json({ error: "กรุณาเลือกรูปสลิปการโอนเงิน" }, { status: 400 });
   }
   if (file.size > MAX_UPLOAD_BYTES) {
-    return NextResponse.json({ error: "ขนาดรูปสลิปต้องไม่เกิน 8 MB" }, { status: 400 });
+    return NextResponse.json({ error: "ขนาดรูปสลิปต้องไม่เกิน 16 MB" }, { status: 400 });
   }
 
   const bytes = await file.arrayBuffer();
-  const contentType = sniffImageType(new Uint8Array(bytes.slice(0, 16)));
+  const contentType = sniffImageType(new Uint8Array(bytes.slice(0, 128)));
   if (!contentType) {
     return NextResponse.json({ error: "รองรับเฉพาะไฟล์รูปสลิป JPG, PNG, WebP, GIF หรือ AVIF" }, { status: 400 });
   }
@@ -81,10 +93,40 @@ export async function POST(
   const clientQrRaw = typeof rawClientQr === "string" ? rawClientQr.trim().slice(0, 512) : null;
 
   const db = await getDb();
-  const [existing] = await db.select().from(appOrders).where(eq(appOrders.orderCode, orderCode)).limit(1);
+  let [existing] = await db.select().from(appOrders).where(eq(appOrders.orderCode, orderCode)).limit(1);
+
+  const rawCustomerName = formData.get("customerName");
+  const customerNameInput = typeof rawCustomerName === "string" ? rawCustomerName.trim().slice(0, 80) : "";
+  const rawContactInfo = formData.get("contactInfo");
+  const contactInfoInput = typeof rawContactInfo === "string" ? rawContactInfo.trim().slice(0, 120) : "";
+
   if (!existing) {
-    return NextResponse.json({ error: "ไม่พบรหัสออเดอร์นี้ในระบบ" }, { status: 404 });
+    const finalCode =
+      orderCode && orderCode !== "DIRECT" && /^MK-[0-9A-Z-]+$/i.test(orderCode)
+        ? orderCode
+        : generateOrderCode();
+
+    const [created] = await db
+      .insert(appOrders)
+      .values({
+        orderCode: finalCode,
+        productId: null,
+        productName: "แนบสลิปชำระเงิน",
+        planLabel: "สลิปโอนเงินตรง",
+        planDays: 0,
+        quantity: 1,
+        unitPrice: slipAmount ?? 0,
+        totalPrice: slipAmount ?? 0,
+        customerName: customerNameInput || "ลูกค้า (แนบสลิปผ่านหน้าชำระเงิน)",
+        contactInfo: contactInfoInput || "แจ้งผ่านหน้าเว็บ",
+        note: "ชำระเงินและแนบสลิปผ่านหน้า Payment",
+        status: "pending",
+        slipStatus: "none",
+      })
+      .returning();
+    existing = created;
   }
+
   if (existing.status === "cancelled") {
     return NextResponse.json({ error: "ออเดอร์นี้ถูกยกเลิกแล้ว ไม่สามารถแนบสลิปได้" }, { status: 400 });
   }
@@ -106,6 +148,9 @@ export async function POST(
   });
 
   if (verification.blockReason) {
+    if (existing.slipStatus === "none" && existing.productName === "แนบสลิปชำระเงิน") {
+      await db.delete(appOrders).where(eq(appOrders.id, existing.id)).catch(() => {});
+    }
     return NextResponse.json(
       {
         error: verification.blockReason,
@@ -122,13 +167,20 @@ export async function POST(
 
   let updated: typeof existing | undefined;
   try {
+    const finalAmount = verification.detectedAmount ?? slipAmount ?? existing.totalPrice;
+    const finalTotal = existing.totalPrice > 0 ? existing.totalPrice : finalAmount;
+
     const rows = await db
       .update(appOrders)
       .set({
         slipKey: key,
         slipStatus: autoApprove ? "approved" : "pending_review",
         status: autoApprove ? "confirmed" : existing.status,
-        slipAmount: verification.detectedAmount ?? slipAmount ?? existing.totalPrice,
+        slipAmount: finalAmount,
+        totalPrice: finalTotal,
+        unitPrice: existing.unitPrice > 0 ? existing.unitPrice : finalTotal,
+        customerName: customerNameInput || existing.customerName,
+        contactInfo: contactInfoInput || existing.contactInfo,
         slipUploadedAt: now,
         slipReviewedAt: autoApprove ? now : null,
         slipReviewNote: autoApprove ? "อนุมัติอัตโนมัติจากการตรวจสอบสลิป ✓" : "",
@@ -180,12 +232,22 @@ export async function POST(
   revalidatePath("/admin");
   revalidatePath("/admin/orders");
 
-  const lineTask = notifyLineSlipUploaded(updated, req.nextUrl.origin, key).catch(() => {});
+  const lineTask = notifyLineSlipUploaded(updated, req.nextUrl.origin, key).catch((err) => {
+    console.error("[LINE Notify Slip Error]", err);
+  });
   try {
     const { ctx } = await getCloudflareContext({ async: true });
     ctx.waitUntil(lineTask);
   } catch {
-    await lineTask;
+    // local context
+  }
+  try {
+    await Promise.race([
+      lineTask,
+      new Promise((resolve) => setTimeout(resolve, 3500)),
+    ]);
+  } catch {
+    // keep response responsive
   }
 
   return NextResponse.json({ order: serializePublicOrder(updated) });

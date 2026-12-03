@@ -186,7 +186,6 @@ export default async function AdminDashboardPage() {
           </div>
           <div className="mt-4 grid gap-2.5">
             {[
-              { href: "/admin/orders", title: "+ เพิ่ม/แก้ราคาแอปพรีเมี่ยม (1/3/7/30 วัน) & ออเดอร์" },
               { href: "/admin/videos", title: "+ อัปโหลด VDO ตัวอย่างของร้าน (หน้าแรก)" },
               { href: "/admin/works", title: "+ เพิ่มผลงานใหม่ใน Work Showcase" },
               { href: "/admin/groups", title: "+ เพิ่มตัวอย่างกลุ่มบริการ" },
@@ -199,10 +198,10 @@ export default async function AdminDashboardPage() {
               <Link
                 key={q.href + q.title}
                 href={q.href}
-                className="flex items-center justify-between rounded-xl border border-line bg-paper/70 px-4 py-3 text-sm font-medium transition-colors hover:border-line-strong hover:bg-surface-2"
+                className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-line bg-paper/70 px-4 py-3 text-sm font-medium transition-colors hover:border-line-strong hover:bg-surface-2"
               >
-                <span>{q.title}</span>
-                <span>→</span>
+                <span className="min-w-0 break-words">{q.title}</span>
+                <span className="shrink-0">→</span>
               </Link>
             ))}
           </div>

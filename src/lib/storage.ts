@@ -14,7 +14,7 @@ export const ALLOWED_VIDEO_TYPES: Record<string, string> = {
   "video/webm": "webm",
   "video/quicktime": "mov",
 };
-export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 16 * 1024 * 1024;
 export const MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_CACHED_MEDIA_ITEMS = 48;
 const MAX_CACHED_MEDIA_BYTES = 2 * 1024 * 1024;
@@ -91,12 +91,23 @@ export async function getMediaCached(key: string): Promise<CachedMediaEntry | nu
 /** Checks the file signature so a renamed file can't masquerade as an image. */
 export function sniffImageType(bytes: Uint8Array): string | null {
   const b = bytes;
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.length < 12) return null;
+  // JPEG SOI marker (0xFF, 0xD8)
+  if (b[0] === 0xff && b[1] === 0xd8) return "image/jpeg";
+  // PNG signature (0x89, 0x50, 0x4E, 0x47)
   if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  // GIF signature ("GIF8" or "GIF")
   if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return "image/gif";
   const ascii = (s: number, e: number) => String.fromCharCode(...b.slice(s, e));
+  // WebP: RIFF....WEBP
   if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
-  if (ascii(4, 8) === "ftyp" && ["avif", "avis"].includes(ascii(8, 12))) return "image/avif";
+  // AVIF: ftyp box with avif/avis major or compatible brand
+  if (ascii(4, 8) === "ftyp") {
+    const major = ascii(8, 12).toLowerCase();
+    if (major === "avif" || major === "avis") return "image/avif";
+    const headerStr = ascii(0, Math.min(b.length, 64)).toLowerCase();
+    if (headerStr.includes("avif") || headerStr.includes("avis")) return "image/avif";
+  }
   return null;
 }
 

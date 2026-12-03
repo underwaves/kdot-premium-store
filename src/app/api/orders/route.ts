@@ -176,12 +176,22 @@ export async function POST(req: NextRequest) {
   revalidatePath("/admin");
   revalidatePath("/admin/orders");
 
-  const lineTask = notifyLineNewOrder(created, req.nextUrl.origin).catch(() => {});
+  const lineTask = notifyLineNewOrder(created, req.nextUrl.origin).catch((err) => {
+    console.error("[LINE Notify New Order Error]", err);
+  });
   try {
     const { ctx } = await getCloudflareContext({ async: true });
     ctx.waitUntil(lineTask);
   } catch {
-    await lineTask;
+    // local context
+  }
+  try {
+    await Promise.race([
+      lineTask,
+      new Promise((resolve) => setTimeout(resolve, 3500)),
+    ]);
+  } catch {
+    // keep response responsive
   }
 
   return NextResponse.json({ order: serializePublicOrder(created) }, { status: 201 });

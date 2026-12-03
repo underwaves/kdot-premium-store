@@ -97,6 +97,9 @@
     -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;
   }
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   body {
     font-family: var(--font-sans);
     font-feature-settings: "palt", "kern";

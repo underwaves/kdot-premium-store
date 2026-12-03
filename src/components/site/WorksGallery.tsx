@@ -4,19 +4,53 @@ import { useMemo, useState } from "react";
 import type { PublicWork } from "@/lib/data";
 import type { WorkCategory } from "@/db/schema";
 import { mediaUrl } from "@/lib/media";
-import { Lightbox, type LightboxItem } from "./Lightbox";
+import { parseVideoSource } from "@/lib/video";
+import { Lightbox, type LightboxAction, type LightboxItem } from "./Lightbox";
 import { EmptyState } from "./ui";
 
 function toLightbox(work: PublicWork): LightboxItem {
+  const actions: LightboxAction[] = [];
+  if (work.videoUrl) {
+    const v = parseVideoSource(work.videoUrl);
+    if (v?.type === "drive" || v?.type === "drive-folder") {
+      actions.push({
+        label: "เปิดดูคลิปใน Google Drive",
+        href: v.rawUrl,
+        external: true,
+        variant: "primary",
+        icon: "drive",
+      });
+    } else if (v?.type === "youtube") {
+      actions.push({
+        label: "เปิดดูคลิปบน YouTube",
+        href: v.rawUrl,
+        external: true,
+        variant: "primary",
+      });
+    }
+  }
+
+  actions.push({
+    label: "สอบถามเพิ่มเติมเกี่ยวกับผลงานนี้",
+    href: "/contact",
+    variant: actions.length === 0 ? "primary" : "secondary",
+  });
+
   return {
     title: work.title,
     subtitle: work.category?.name || "Work Showcase",
     description: work.description || work.summary,
     meta: work.tools || undefined,
-    badge: work.images.length > 1 ? `Gallery · ${work.images.length} ภาพ` : "Work Detail",
+    videoUrl: work.videoUrl || undefined,
+    badge: work.videoUrl
+      ? "Video Clip · คลิปวิดีโอ"
+      : work.images.length > 1
+        ? `Gallery · ${work.images.length} ภาพ`
+        : "Work Detail",
     images: work.images
       .map((img) => ({ url: mediaUrl(img.key) ?? "", alt: img.alt || work.title, width: img.width, height: img.height }))
       .filter((i) => i.url),
+    actions,
   };
 }
 
@@ -127,7 +161,21 @@ export function WorksGallery({
                         loading={i < 4 ? "eager" : "lazy"}
                         className="size-full object-cover transition-transform duration-700 ease-expo group-hover:scale-[1.04]"
                       />
+                    ) : w.videoUrl ? (
+                      <div className="flex size-full min-h-[180px] flex-col items-center justify-center bg-gradient-to-br from-[#FFF0F3] to-[#FCECEF] p-6 text-center">
+                        <span className="flex size-14 items-center justify-center rounded-full bg-[#E56285] text-white shadow-lg shadow-[#E56285]/30 transition-transform group-hover:scale-110">
+                          ▶
+                        </span>
+                        <span className="mt-3 text-xs font-semibold text-[#8D6874]">คลิปวิดีโอตัวอย่าง</span>
+                      </div>
                     ) : null}
+
+                    {w.videoUrl ? (
+                      <span className="t-label absolute top-3 left-3 flex items-center gap-1.5 rounded-full bg-[#E56285] px-3 py-1 text-[0.7rem] font-semibold text-white shadow-md backdrop-blur-sm">
+                        <span className="text-[0.65rem]">▶</span> วิดีโอ
+                      </span>
+                    ) : null}
+
                     {w.images.length > 1 ? (
                       <span className="t-label absolute top-3 right-3 rounded-full border border-[#F4CBD4] bg-[#FFFAFA]/92 px-2.5 py-1 text-[#66545A] backdrop-blur-sm">
                         +{w.images.length - 1} ภาพ

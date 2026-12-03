@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { StatusBanner } from "@/components/admin/AdminUi";
 import type { Announcement } from "@/db/schema";
@@ -44,6 +44,15 @@ export function AnnouncementsManager({ announcements }: { announcements: Announc
   const [draft, setDraft] = useState<AnnDraft | null>(null);
   const [status, setStatus] = useState<ActionState | null>(null);
   const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (!draft) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDraft(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [draft]);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -110,97 +119,134 @@ export function AnnouncementsManager({ announcements }: { announcements: Announc
         </div>
 
         {draft ? (
-          <form onSubmit={submit} className="mt-6 space-y-4 rounded-2xl border border-line-strong bg-paper p-5 sm:p-6">
-            <div className="flex items-center justify-between border-b border-line pb-3">
-              <h3 className="t-headline text-lg">{draft.id ? "แก้ไขประกาศ" : "สร้างประกาศใหม่"}</h3>
-              <button type="button" onClick={() => setDraft(null)} className="text-sm text-muted">
-                ✕
-              </button>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className="sm:col-span-2">
-                <label className="t-label mb-1 block text-muted">หัวข้อประกาศ *</label>
-                <input
-                  required
-                  className="field"
-                  value={draft.title}
-                  onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="t-label mb-1 block text-muted">ประเภทประกาศ</label>
-                <select
-                  className="field"
-                  value={draft.kind}
-                  onChange={(e) => setDraft({ ...draft, kind: e.target.value as AnnDraft["kind"] })}
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6 backdrop-blur-sm animate-in fade-in duration-150"
+            onClick={() => setDraft(null)}
+          >
+            <div
+              className="relative flex flex-col w-full max-w-2xl max-h-[92vh] rounded-3xl border border-line-strong bg-paper shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div className="flex items-center justify-between border-b border-line bg-surface/95 px-5 py-4 sm:px-6 backdrop-blur">
+                <div>
+                  <h3 className="t-headline text-lg sm:text-xl font-bold">
+                    {draft.id ? "แก้ไขประกาศ" : "สร้างประกาศใหม่"}
+                  </h3>
+                  <p className="text-xs text-muted">
+                    {draft.id ? `กำลังแก้ไขประกาศ #${draft.id}` : "กรอกข้อมูลประกาศเพื่อแจ้งลูกค้า"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDraft(null)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-paper text-muted hover:bg-surface-2 hover:text-foreground transition-colors"
+                  aria-label="ปิดหน้าต่าง"
                 >
-                  <option value="general">ประกาศทั่วไป</option>
-                  <option value="news">ข่าวสาร</option>
-                  <option value="promotion">โปรโมชัน</option>
-                  <option value="holiday">วันหยุด / เวลาทำการ</option>
-                </select>
+                  ✕
+                </button>
               </div>
-            </div>
 
-            <div>
-              <label className="t-label mb-1 block text-muted">รายละเอียดประกาศ</label>
-              <textarea
-                className="field"
-                value={draft.body}
-                onChange={(e) => setDraft({ ...draft, body: e.target.value })}
-              />
-            </div>
+              {/* Modal Scrollable Body */}
+              <form onSubmit={submit} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
+                {status ? <StatusBanner state={status} /> : null}
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="t-label mb-1 block text-muted">เริ่มแสดงผล (เว้นว่าง = แสดงทันที)</label>
-                <input
-                  type="datetime-local"
-                  className="field"
-                  value={draft.startsAt}
-                  onChange={(e) => setDraft({ ...draft, startsAt: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="t-label mb-1 block text-muted">สิ้นสุดการแสดงผล (เว้นว่าง = ไม่มีกำหนด)</label>
-                <input
-                  type="datetime-local"
-                  className="field"
-                  value={draft.endsAt}
-                  onChange={(e) => setDraft({ ...draft, endsAt: e.target.value })}
-                />
-              </div>
-            </div>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="sm:col-span-2">
+                    <label className="t-label mb-1 block text-muted">หัวข้อประกาศ *</label>
+                    <input
+                      required
+                      className="field"
+                      value={draft.title}
+                      onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="t-label mb-1 block text-muted">ประเภทประกาศ</label>
+                    <select
+                      className="field"
+                      value={draft.kind}
+                      onChange={(e) => setDraft({ ...draft, kind: e.target.value as AnnDraft["kind"] })}
+                    >
+                      <option value="general">ประกาศทั่วไป</option>
+                      <option value="news">ข่าวสาร</option>
+                      <option value="promotion">โปรโมชัน</option>
+                      <option value="holiday">วันหยุด / เวลาทำการ</option>
+                    </select>
+                  </div>
+                </div>
 
-            <div className="flex flex-wrap gap-6 pt-1">
-              <label className="flex items-center gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  checked={draft.isPinned}
-                  onChange={(e) => setDraft({ ...draft, isPinned: e.target.checked })}
-                />
-                ปักหมุดเป็นประกาศสำคัญ (แสดงใน Ticker ด้านบน)
-              </label>
-              <label className="flex items-center gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  checked={draft.isActive}
-                  onChange={(e) => setDraft({ ...draft, isActive: e.target.checked })}
-                />
-                เปิดแสดงผล
-              </label>
-            </div>
+                <div>
+                  <label className="t-label mb-1 block text-muted">รายละเอียดประกาศ</label>
+                  <textarea
+                    className="field"
+                    value={draft.body}
+                    onChange={(e) => setDraft({ ...draft, body: e.target.value })}
+                  />
+                </div>
 
-            <div className="flex justify-end gap-2 border-t border-line pt-4">
-              <button type="button" onClick={() => setDraft(null)} className="btn btn-ghost min-h-10 px-4 text-xs">
-                ยกเลิก
-              </button>
-              <button type="submit" disabled={pending} className="btn btn-primary min-h-10 px-5 text-xs">
-                {pending ? "กำลังบันทึก..." : "บันทึกประกาศ"}
-              </button>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="t-label mb-1 block text-muted">เริ่มแสดงผล (เว้นว่าง = แสดงทันที)</label>
+                    <input
+                      type="datetime-local"
+                      className="field"
+                      value={draft.startsAt}
+                      onChange={(e) => setDraft({ ...draft, startsAt: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="t-label mb-1 block text-muted">สิ้นสุดการแสดงผล (เว้นว่าง = ไม่มีกำหนด)</label>
+                    <input
+                      type="datetime-local"
+                      className="field"
+                      value={draft.endsAt}
+                      onChange={(e) => setDraft({ ...draft, endsAt: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-6 pt-1">
+                  <label className="flex items-center gap-2 text-sm font-medium">
+                    <input
+                      type="checkbox"
+                      checked={draft.isPinned}
+                      onChange={(e) => setDraft({ ...draft, isPinned: e.target.checked })}
+                    />
+                    ปักหมุดเป็นประกาศสำคัญ (แสดงใน Ticker ด้านบน)
+                  </label>
+                  <label className="flex items-center gap-2 text-sm font-medium">
+                    <input
+                      type="checkbox"
+                      checked={draft.isActive}
+                      onChange={(e) => setDraft({ ...draft, isActive: e.target.checked })}
+                    />
+                    เปิดแสดงผล
+                  </label>
+                </div>
+
+                {status ? <StatusBanner state={status} /> : null}
+
+                {/* Sticky Action Footer */}
+                <div className="sticky bottom-0 -mx-5 -mb-6 sm:-mx-6 sm:-mb-6 flex items-center justify-end gap-3 border-t border-line bg-surface/95 px-5 py-4 sm:px-6 backdrop-blur shadow-lg">
+                  <button
+                    type="button"
+                    onClick={() => setDraft(null)}
+                    className="btn btn-ghost min-h-10 px-4 text-xs sm:text-sm"
+                  >
+                    ยกเลิก
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={pending}
+                    className="btn btn-primary min-h-10 px-6 text-xs sm:text-sm font-semibold shadow-sm"
+                  >
+                    {pending ? "กำลังบันทึก..." : "บันทึกประกาศ"}
+                  </button>
+                </div>
+              </form>
             </div>
-          </form>
+          </div>
         ) : null}
 
         {announcements.length === 0 ? (

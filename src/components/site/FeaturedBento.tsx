@@ -4,19 +4,53 @@ import Link from "next/link";
 import { useState } from "react";
 import type { PublicWork } from "@/lib/data";
 import { mediaUrl } from "@/lib/media";
-import { Lightbox, type LightboxItem } from "./Lightbox";
+import { parseVideoSource } from "@/lib/video";
+import { Lightbox, type LightboxAction, type LightboxItem } from "./Lightbox";
 import { Arrow, EmptyState } from "./ui";
 
 function toLightbox(work: PublicWork): LightboxItem {
+  const actions: LightboxAction[] = [];
+  if (work.videoUrl) {
+    const v = parseVideoSource(work.videoUrl);
+    if (v?.type === "drive" || v?.type === "drive-folder") {
+      actions.push({
+        label: "เปิดดูคลิปใน Google Drive",
+        href: v.rawUrl,
+        external: true,
+        variant: "primary",
+        icon: "drive",
+      });
+    } else if (v?.type === "youtube") {
+      actions.push({
+        label: "เปิดดูคลิปบน YouTube",
+        href: v.rawUrl,
+        external: true,
+        variant: "primary",
+      });
+    }
+  }
+
+  actions.push({
+    label: "สอบถามเพิ่มเติมเกี่ยวกับผลงานนี้",
+    href: "/contact",
+    variant: actions.length === 0 ? "primary" : "secondary",
+  });
+
   return {
     title: work.title,
     subtitle: work.category?.name || "Featured Work",
     description: work.description || work.summary,
     meta: work.tools || undefined,
-    badge: work.images.length > 1 ? `${work.images.length} ภาพ` : "Showcase",
+    videoUrl: work.videoUrl || undefined,
+    badge: work.videoUrl
+      ? "Video Clip · คลิปวิดีโอ"
+      : work.images.length > 1
+        ? `${work.images.length} ภาพ`
+        : "Showcase",
     images: work.images
       .map((img) => ({ url: mediaUrl(img.key) ?? "", alt: img.alt || work.title, width: img.width, height: img.height }))
       .filter((i) => i.url),
+    actions,
   };
 }
 
@@ -71,10 +105,21 @@ export function FeaturedBento({ works }: { works: PublicWork[] }) {
                   alt={cover.alt || w.title}
                   className="absolute inset-0 size-full object-cover transition-transform duration-700 ease-expo group-hover:scale-[1.04]"
                 />
+              ) : w.videoUrl ? (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-[#FFF0F3] to-[#FCECEF]">
+                  <span className="flex size-14 items-center justify-center rounded-full bg-[#E56285] text-white shadow-lg shadow-[#E56285]/30 transition-transform group-hover:scale-110">
+                    ▶
+                  </span>
+                </div>
               ) : null}
               <div className="relative flex items-end justify-between gap-4 rounded-xl border border-[#F4CBD4]/85 bg-[#FFFAFA]/92 p-4 text-[#66545A] backdrop-blur-md sm:p-5">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
+                    {w.videoUrl ? (
+                      <span className="t-label flex items-center gap-1 rounded-full bg-[#E56285] px-2.5 py-1 text-xs font-semibold text-white shadow-xs">
+                        <span className="text-[0.65rem]">▶</span> วิดีโอ
+                      </span>
+                    ) : null}
                     {w.category ? (
                       <span className="t-label rounded-full border border-[#F4CBD4] bg-[#FCECEF] px-2.5 py-1 text-[#66545A]">
                         {w.category.name}

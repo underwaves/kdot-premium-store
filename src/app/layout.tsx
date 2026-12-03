@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import type { CSSProperties } from "react";
+import { headers } from "next/headers";
 import { connection } from "next/server";
 import { getSettings, EMPTY_SETTINGS } from "@/lib/data";
 import { mediaUrl } from "@/lib/media";
@@ -67,25 +68,72 @@ async function safeSettings() {
 
 export async function generateMetadata(): Promise<Metadata> {
   const s = await safeSettings();
-  const siteUrl = process.env.SITE_URL || "http://localhost:3000";
+  let siteUrl = process.env.SITE_URL || "";
+  if (!siteUrl || siteUrl.includes("localhost")) {
+    try {
+      const h = await headers();
+      const host = h.get("x-forwarded-host") || h.get("host");
+      if (host) {
+        const proto = h.get("x-forwarded-proto") || (host.includes("localhost") ? "http" : "https");
+        siteUrl = `${proto}://${host}`;
+      }
+    } catch {
+      // headers() might not be available in some build contexts
+    }
+  }
+  if (!siteUrl || siteUrl.includes("localhost")) {
+    siteUrl = "https://makiyano.wo-nad.workers.dev";
+  }
+
   const description = s.seoDescription || s.tagline || s.heroSubtitle || undefined;
+
+  // รูปตอนแปะลิงก์: ให้ใช้รูปโปรไฟล์ร้าน (logoKey) เป็นหลัก ถ้าไม่มีให้ใช้รูปแบนเนอร์ (heroBannerKey)
+  const previewKey = s.logoKey || s.heroBannerKey;
+  const previewPath = mediaUrl(previewKey);
+  const fullImageUrl = previewPath
+    ? (previewPath.startsWith("http") ? previewPath : `${siteUrl.replace(/\/+$/, "")}${previewPath}`)
+    : undefined;
+
   const logo = mediaUrl(s.logoKey);
-  const banner = mediaUrl(s.heroBannerKey);
+  const logoFullUrl = logo
+    ? (logo.startsWith("http") ? logo : `${siteUrl.replace(/\/+$/, "")}${logo}`)
+    : undefined;
+
   return {
     metadataBase: new URL(siteUrl),
+    alternates: {
+      canonical: siteUrl,
+    },
     title: { default: s.siteName, template: `%s — ${s.siteName}` },
     description,
     applicationName: s.siteName,
-    icons: logo ? { icon: logo, apple: logo } : undefined,
+    icons: logoFullUrl ? { icon: logoFullUrl, apple: logoFullUrl } : undefined,
     openGraph: {
       type: "website",
+      url: siteUrl,
       siteName: s.siteName,
       title: s.siteName,
       description,
       locale: "th_TH",
-      images: banner ? [{ url: banner }] : undefined,
+      images: fullImageUrl
+        ? [
+            {
+              url: fullImageUrl,
+              secureUrl: fullImageUrl,
+              width: 1200,
+              height: 1200,
+              type: fullImageUrl.endsWith(".png") ? "image/png" : "image/jpeg",
+              alt: s.siteName,
+            },
+          ]
+        : undefined,
     },
-    twitter: { card: banner ? "summary_large_image" : "summary", title: s.siteName, description },
+    twitter: {
+      card: "summary_large_image",
+      title: s.siteName,
+      description,
+      images: fullImageUrl ? [fullImageUrl] : undefined,
+    },
   };
 }
 
@@ -97,6 +145,13 @@ export async function generateViewport(): Promise<Viewport> {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const s = await safeSettings();
   const style = themeToCssVars(s.theme) as CSSProperties;
+  const previewKey = s.logoKey || s.heroBannerKey;
+  const previewPath = mediaUrl(previewKey);
+  const siteUrl = "https://makiyano.wo-nad.workers.dev";
+  const fullImageUrl = previewPath
+    ? (previewPath.startsWith("http") ? previewPath : `${siteUrl}${previewPath}`)
+    : undefined;
+
   return (
     <html
       lang="th"
@@ -104,6 +159,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       style={style}
       className={`${prompt.variable} ${notoJp.variable} ${cormorant.variable} ${anuphan.variable} ${jetbrains.variable}`}
     >
+      <head>
+        {fullImageUrl ? <link rel="image_src" href={fullImageUrl} /> : null}
+      </head>
       <body>{children}</body>
     </html>
   );

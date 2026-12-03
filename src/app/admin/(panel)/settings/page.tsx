@@ -18,12 +18,16 @@ export default async function AdminSettingsPage() {
     useBroadcast: rawLine?.useBroadcast ?? true,
     notifyOnNewOrder: rawLine?.notifyOnNewOrder ?? true,
     notifyOnSlipUpload: rawLine?.notifyOnSlipUpload ?? true,
+    slipApprovedTemplate: rawLine?.slipApprovedTemplate ?? "",
+    slipPendingTemplate: rawLine?.slipPendingTemplate ?? "",
+    newOrderTemplate: rawLine?.newOrderTemplate ?? "",
   };
 
   const slipVerifySummary = {
-    provider: rawSlipVerify?.provider ?? ("none" as const),
+    provider: (rawSlipVerify?.provider ?? "none") as "none" | "slip2go" | "slipok" | "easyslip",
     branchId: rawSlipVerify?.branchId ?? "",
     hasApiKey: Boolean(rawSlipVerify?.apiKey),
+    apiUrl: rawSlipVerify?.apiUrl ?? "",
     autoApproveMatched: rawSlipVerify?.autoApproveMatched ?? false,
     strictAccountMatch: rawSlipVerify?.strictAccountMatch ?? true,
   };

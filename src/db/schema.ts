@@ -36,7 +36,16 @@ export type TitledText = { title: string; body: string };
 export type HoursRow = { label: string; time: string };
 export type FaqRow = { q: string; a: string };
 export type FooterLink = { label: string; href: string };
-export type HomeVideoItem = { title: string; caption: string; url: string; posterUrl?: string };
+export type HomeVideoItem = { title: string; caption: string; url: string; posterUrl?: string; aspectRatio?: string };
+export type HomeCategoryCardItem = { title?: string; desc?: string };
+export type HomeCategoryCardsConfig = {
+  payment?: HomeCategoryCardItem;
+  shop?: HomeCategoryCardItem;
+  credit?: HomeCategoryCardItem;
+  works?: HomeCategoryCardItem;
+  groups?: HomeCategoryCardItem;
+  contact?: HomeCategoryCardItem;
+};
 export type PaymentConfig = {
   subtitle: string;
   preTransferTitle: string;
@@ -57,12 +66,16 @@ export type LineNotifyConfig = {
   useBroadcast: boolean;
   notifyOnNewOrder: boolean;
   notifyOnSlipUpload: boolean;
+  slipApprovedTemplate?: string;
+  slipPendingTemplate?: string;
+  newOrderTemplate?: string;
 };
-export type SlipVerifyProvider = "none" | "slipok" | "easyslip";
+export type SlipVerifyProvider = "none" | "slip2go" | "slipok" | "easyslip";
 export type SlipVerifyConfig = {
   provider: SlipVerifyProvider;
   branchId: string;
   apiKey: string;
+  apiUrl?: string;
   autoApproveMatched: boolean;
   strictAccountMatch: boolean;
 };
@@ -100,6 +113,12 @@ export const shopSettings = sqliteTable(
     youtubeMusicUrl: text("youtube_music_url").notNull().default(""),
     youtubeMusicTitle: text("youtube_music_title").notNull().default(""),
     homeVideos: text("home_videos", { mode: "json" }).$type<HomeVideoItem[]>().notNull().default([]),
+    // Homepage Section Titles
+    homeCategoriesTitle: text("home_categories_title").notNull().default("เลือกสำรวจตามหมวดหมู่"),
+    homeWorksTitle: text("home_works_title").notNull().default("ผลงานคัดสรรจากทางร้าน"),
+    homeAnnouncementsTitle: text("home_announcements_title").notNull().default("ประกาศ & โปรโมชันล่าสุด"),
+    homeVideosTitle: text("home_videos_title").notNull().default("ตัวอย่างวิดีโอจากทางร้าน"),
+    homeCategoryCards: text("home_category_cards", { mode: "json" }).$type<HomeCategoryCardsConfig | null>(),
     // Shop profile
     profileIntro: text("profile_intro").notNull().default(""),
     history: text("history").notNull().default(""),
@@ -262,6 +281,7 @@ export const works = sqliteTable(
     summary: text("summary").notNull().default(""),
     description: text("description").notNull().default(""),
     tools: text("tools").notNull().default(""),
+    videoUrl: text("video_url").notNull().default(""),
     isFeatured: integer("is_featured", { mode: "boolean" }).notNull().default(false),
     isPublished: integer("is_published", { mode: "boolean" }).notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),

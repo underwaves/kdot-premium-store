@@ -2,11 +2,10 @@ import type { PaymentConfig } from "@/db/schema";
 
 export const NAV_ITEMS = [
   { href: "/payment", label: "ชำระเงิน", en: "Payment", no: "01" },
-  { href: "/shop", label: "บัญชีร้าน", en: "Shop Profile", no: "02" },
-  { href: "/credit", label: "เครดิต", en: "Credit", no: "03" },
-  { href: "/works", label: "ตัวอย่างงาน", en: "Work Showcase", no: "04" },
-  { href: "/groups", label: "ตัวอย่างกลุ่ม", en: "Group Showcase", no: "05" },
-  { href: "/contact", label: "ติดต่อ", en: "Contact", no: "06" },
+  { href: "/credit", label: "เครดิต", en: "Credit", no: "02" },
+  { href: "/works", label: "ตัวอย่างงาน", en: "Work Showcase", no: "03" },
+  { href: "/groups", label: "ตัวอย่างกลุ่ม", en: "Group Showcase", no: "04" },
+  { href: "/contact", label: "ติดต่อ", en: "Contact", no: "05" },
 ] as const;
 
 export const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {

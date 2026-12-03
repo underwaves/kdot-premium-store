@@ -5,39 +5,17 @@ import { StatusBanner, SubmitButton } from "@/components/admin/AdminUi";
 import type { HomeVideoItem } from "@/db/schema";
 import { saveHomeVideosAction } from "@/lib/admin/actions";
 import type { ActionState } from "@/lib/admin/auth-actions";
-import { getYouTubeEmbedUrl, isDirectVideoUrl, parseYouTubeUrl } from "@/lib/youtube";
+import { parseVideoSource } from "@/lib/video";
 
 const emptyState: ActionState = { ok: false };
-const MAX_VIDEO_MB = 50;
-
-function titleFromFilename(name: string): string {
-  return name.replace(/\.[^/.]+$/, "").replace(/[_-]+/g, " ").trim() || "ตัวอย่างวิดีโอจากทางร้าน";
-}
 
 export function VideosManager({ initialVideos }: { initialVideos: HomeVideoItem[] }) {
   const [state, action] = useActionState(saveHomeVideosAction, emptyState);
   const [videos, setVideos] = useState<HomeVideoItem[]>(initialVideos);
-  const [dragOver, setDragOver] = useState(false);
-  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
+  const [newLinkInput, setNewLinkInput] = useState("");
+  const [uploadingPosterIdx, setUploadingPosterIdx] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [dirtyNotice, setDirtyNotice] = useState(false);
-
-  async function uploadVideoFile(file: File): Promise<string | null> {
-    if (file.size > MAX_VIDEO_MB * 1024 * 1024) {
-      setErrorMsg(`ไฟล์ "${file.name}" ใหญ่เกิน ${MAX_VIDEO_MB} MB`);
-      return null;
-    }
-    const fd = new FormData();
-    fd.set("kind", "video");
-    fd.set("file", file);
-    const res = await fetch("/api/admin/upload", { method: "POST", body: fd });
-    const data = (await res.json()) as { url?: string; error?: string };
-    if (!res.ok || !data.url) {
-      setErrorMsg(data.error || `อัปโหลดไฟล์ "${file.name}" ไม่สำเร็จ`);
-      return null;
-    }
-    return data.url;
-  }
 
   async function uploadPosterFile(file: File): Promise<string | null> {
     const fd = new FormData();
@@ -52,64 +30,42 @@ export function VideosManager({ initialVideos }: { initialVideos: HomeVideoItem[
     return data.url;
   }
 
-  async function handleNewVideoFiles(files: FileList | null) {
-    if (!files || files.length === 0) return;
-    setErrorMsg(null);
-    setUploadingKey("new");
-    try {
-      const added: HomeVideoItem[] = [];
-      for (const file of Array.from(files)) {
-        const url = await uploadVideoFile(file);
-        if (url) {
-          added.push({
-            title: titleFromFilename(file.name),
-            caption: "ตัวอย่างวิดีโอจากทางร้าน",
-            url,
-          });
-        }
-      }
-      if (added.length > 0) {
-        setVideos((prev) => [...prev, ...added]);
-        setDirtyNotice(true);
-      }
-    } catch {
-      setErrorMsg("เกิดข้อผิดพลาดระหว่างอัปโหลดไฟล์วิดีโอ");
-    } finally {
-      setUploadingKey(null);
+  function handleAddByLink() {
+    const trimmed = newLinkInput.trim();
+    if (!trimmed) {
+      setErrorMsg("กรุณาวางลิงก์ Google Drive หรือ YouTube ก่อนกดเพิ่มคลิป");
+      return;
     }
-  }
+    setErrorMsg(null);
+    const vSource = parseVideoSource(trimmed);
+    let defaultTitle = "ตัวอย่างวิดีโอจากทางร้าน";
+    let defaultRatio = "9/16";
+    if (vSource?.type === "drive") {
+      defaultTitle = "คลิปตัวอย่างผลงาน (Google Drive)";
+    } else if (vSource?.type === "youtube") {
+      defaultTitle = "คลิปตัวอย่างผลงาน (YouTube)";
+      if (!trimmed.includes("/shorts/")) {
+        defaultRatio = "16/9";
+      }
+    }
 
-  async function handleReplaceVideo(idx: number, file: File | undefined) {
-    if (!file) return;
-    setErrorMsg(null);
-    setUploadingKey(`video-${idx}`);
-    try {
-      const url = await uploadVideoFile(file);
-      if (url) {
-        setVideos((prev) =>
-          prev.map((item, i) =>
-            i === idx
-              ? {
-                  ...item,
-                  url,
-                  title: item.title.trim() ? item.title : titleFromFilename(file.name),
-                }
-              : item,
-          ),
-        );
-        setDirtyNotice(true);
-      }
-    } catch {
-      setErrorMsg("เกิดข้อผิดพลาดระหว่างอัปโหลดวิดีโอใหม่");
-    } finally {
-      setUploadingKey(null);
-    }
+    setVideos((prev) => [
+      ...prev,
+      {
+        title: defaultTitle,
+        caption: "ผลงานตัดต่อวิดีโอจากทางร้าน",
+        url: trimmed,
+        aspectRatio: defaultRatio,
+      },
+    ]);
+    setNewLinkInput("");
+    setDirtyNotice(true);
   }
 
   async function handleUploadPoster(idx: number, file: File | undefined) {
     if (!file) return;
     setErrorMsg(null);
-    setUploadingKey(`poster-${idx}`);
+    setUploadingPosterIdx(idx);
     try {
       const url = await uploadPosterFile(file);
       if (url) {
@@ -119,7 +75,7 @@ export function VideosManager({ initialVideos }: { initialVideos: HomeVideoItem[
     } catch {
       setErrorMsg("เกิดข้อผิดพลาดระหว่างอัปโหลดภาพปก");
     } finally {
-      setUploadingKey(null);
+      setUploadingPosterIdx(null);
     }
   }
 
@@ -138,66 +94,92 @@ export function VideosManager({ initialVideos }: { initialVideos: HomeVideoItem[
   const validVideos = videos.filter((v) => v.title.trim() && v.url.trim());
 
   return (
-    <form
-      action={action}
-      onSubmit={() => setDirtyNotice(false)}
-      className="space-y-6"
-    >
+    <form action={action} onSubmit={() => setDirtyNotice(false)} className="space-y-6">
       <StatusBanner state={state} />
 
       <input type="hidden" name="homeVideos" value={JSON.stringify(validVideos)} />
 
-      {/* Direct Video Dropzone */}
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragOver(true);
-        }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragOver(false);
-          void handleNewVideoFiles(e.dataTransfer.files);
-        }}
-        className={`rounded-2xl border-2 border-dashed p-7 text-center transition-colors ${
-          dragOver ? "border-[#D99CAC] bg-[#FCECEF]" : "border-[#F4CBD4] bg-surface hover:border-[#D99CAC]"
-        }`}
-      >
-        <div className="mx-auto grid size-12 place-items-center rounded-full border border-[#F4CBD4] bg-[#FCECEF] text-xl text-[#8D6874]">
-          ▶
+      {/* Google Drive / Video Link Section */}
+      <div className="rounded-2xl border border-[#F4CBD4] bg-surface p-6 sm:p-7 shadow-[0_4px_24px_-8px_rgba(244,203,212,0.45)]">
+        <div className="flex flex-col items-center text-center">
+          <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-[#F4CBD4] bg-[#FFF5F7] shadow-xs">
+            <svg viewBox="0 0 24 24" className="h-7 w-7" aria-hidden="true">
+              <path
+                fill="#E56285"
+                d="M7.71 3.5L1.15 15l3.43 5.95L11.13 9.45 7.71 3.5zm8.58 0H8.86l6.56 11.35h7.43L16.29 3.5zm-1.15 12.5H7.29l-3.43 5.95h15.28l3.43-5.95h-7.43z"
+              />
+            </svg>
+          </div>
+          <h2 className="t-headline mt-3 text-lg sm:text-xl text-[#66545A]">
+            เพิ่มคลิปวิดีโอตัวอย่างด้วยลิงก์ Google Drive
+          </h2>
+          <p className="mx-auto mt-1 max-w-lg text-xs leading-relaxed text-muted">
+            วางลิงก์ไฟล์วิดีโอจาก Google Drive (ตั้งค่าแชร์เป็น &ldquo;ทุกคนที่มีลิงก์ดูได้&rdquo;) หรือลิงก์ YouTube เพื่อนำมาแสดงบนหน้าแรกทันที ไม่จำกัดขนาดไฟล์
+          </p>
         </div>
-        <h2 className="t-headline mt-3 text-lg text-[#66545A]">
-          {uploadingKey === "new" ? "กำลังอัปโหลดไฟล์วิดีโอ..." : "อัปโหลดไฟล์ VDO ของร้านโดยตรง"}
-        </h2>
-        <p className="mx-auto mt-1 max-w-md text-xs text-muted">
-          ลากไฟล์วิดีโอมาวางที่นี่ หรือกดปุ่มด้านล่างเพื่อเลือกไฟล์จากคอม/มือถือ (รองรับ MP4, WebM, MOV สูงสุด {MAX_VIDEO_MB} MB ต่อคลิป)
-        </p>
 
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
-          <label className="btn btn-primary min-h-10 cursor-pointer px-5 text-xs">
-            <span>{uploadingKey === "new" ? "กำลังอัปโหลด..." : "+ เลือกไฟล์ VDO จากเครื่อง"}</span>
-            <input
-              type="file"
-              accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
-              multiple
-              disabled={uploadingKey === "new"}
-              onChange={(e) => {
-                void handleNewVideoFiles(e.target.files);
-                e.currentTarget.value = "";
-              }}
-              className="sr-only"
-            />
-          </label>
+        {/* Quick Add Form */}
+        <div className="mx-auto mt-5 flex max-w-2xl flex-col sm:flex-row gap-2.5">
+          <input
+            type="text"
+            value={newLinkInput}
+            onChange={(e) => setNewLinkInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleAddByLink();
+              }
+            }}
+            placeholder="วางลิงก์ เช่น https://drive.google.com/file/d/... หรือ https://youtu.be/..."
+            className="field flex-1 bg-white text-xs"
+          />
+          <button
+            type="button"
+            onClick={handleAddByLink}
+            className="btn btn-primary min-h-10 px-5 text-xs whitespace-nowrap shadow-xs"
+          >
+            + เพิ่มคลิปจากลิงก์
+          </button>
+        </div>
+
+        <div className="mt-3.5 flex flex-wrap items-center justify-center gap-3 text-[11px] text-[#A18C91]">
+          <span className="flex items-center gap-1">
+            <span className="text-[#E56285]">✓</span> รองรับ Google Drive (ลิงก์ /file/d/...)
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="text-[#E56285]">✓</span> รองรับ YouTube & Shorts
+          </span>
           <button
             type="button"
             onClick={() => {
               setVideos((prev) => [...prev, { title: "", caption: "", url: "" }]);
               setDirtyNotice(true);
             }}
-            className="chip min-h-10 px-4 text-xs"
+            className="text-[#8D6874] underline hover:text-[#66545A]"
           >
-            + เพิ่มด้วยลิงก์ YouTube / URL
+            + เพิ่มรายการเปล่า
           </button>
+        </div>
+
+        {/* Drive Instructions Box */}
+        <div className="mx-auto mt-4 max-w-2xl rounded-xl border border-[#F4CBD4] bg-[#FFFAFA] p-3.5 sm:p-4 text-xs text-[#66545A] text-left">
+          <div className="flex items-center gap-1.5 font-bold text-[#D45879] mb-1.5">
+            <span>📌</span> วิธีนำลิงก์จาก Google Drive มาใส่ (ให้เล่นคลิปบนเว็บได้):
+          </div>
+          <ol className="space-y-1.5 text-[11.5px] leading-relaxed text-[#66545A]">
+            <li className="flex items-start gap-1.5">
+              <span className="font-bold text-[#D45879] shrink-0">1.</span>
+              <span>เปิดไฟล์วิดีโอบน Google Drive → คลิกขวาหรือกดปุ่ม <strong>&ldquo;แชร์&rdquo; (Share)</strong></span>
+            </li>
+            <li className="flex items-start gap-1.5">
+              <span className="font-bold text-[#D45879] shrink-0">2.</span>
+              <span>ตรงหัวข้อการเข้าถึงทั่วไป เปลี่ยนจาก &ldquo;จำกัด&rdquo; เป็น <strong>&ldquo;ทุกคนที่มีลิงก์&rdquo; (Anyone with the link)</strong> และมีสิทธิ์ดู</span>
+            </li>
+            <li className="flex items-start gap-1.5">
+              <span className="font-bold text-[#D45879] shrink-0">3.</span>
+              <span>กดปุ่ม <strong>&ldquo;คัดลอกลิงก์&rdquo; (Copy link)</strong> แล้วนำมาวางในช่องด้านบนได้เลยค่ะ ♡</span>
+            </li>
+          </ol>
         </div>
       </div>
 
@@ -216,15 +198,12 @@ export function VideosManager({ initialVideos }: { initialVideos: HomeVideoItem[
       {/* Video List */}
       {videos.length === 0 ? (
         <div className="rounded-2xl border border-line bg-surface p-10 text-center text-sm text-muted">
-          ยังไม่มีวิดีโอตัวอย่างในรายการ กด &ldquo;+ เลือกไฟล์ VDO จากเครื่อง&rdquo; ด้านบนเพื่อเพิ่มคลิปแรกของร้านได้เลย
+          ยังไม่มีวิดีโอตัวอย่างในรายการ วางลิงก์ Google Drive ด้านบนเพื่อเพิ่มคลิปแรกของร้านได้เลย
         </div>
       ) : (
         <div className="space-y-4">
           {videos.map((v, idx) => {
-            const yt = parseYouTubeUrl(v.url);
-            const isYt = Boolean(yt.videoId || yt.playlistId);
-            const ytEmbed = isYt ? getYouTubeEmbedUrl(yt) : null;
-            const isDirect = !isYt && isDirectVideoUrl(v.url);
+            const vSource = parseVideoSource(v.url);
 
             return (
               <div
@@ -233,49 +212,122 @@ export function VideosManager({ initialVideos }: { initialVideos: HomeVideoItem[
               >
                 {/* Live Video Preview */}
                 <div className="md:col-span-5">
-                  <div className="aspect-video w-full overflow-hidden rounded-xl border border-[#F4CBD4] bg-[#FCECEF]">
-                    {v.url && isDirect ? (
-                      <video
-                        key={`${v.url}-${v.posterUrl || ""}`}
-                        src={v.url}
-                        poster={v.posterUrl || undefined}
-                        controls
-                        playsInline
-                        preload="metadata"
-                        className="size-full object-cover"
-                      />
-                    ) : v.url && ytEmbed ? (
-                      <iframe
-                        src={ytEmbed}
-                        title={v.title || `VDO ${idx + 1}`}
-                        className="size-full border-0"
-                        allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                      />
-                    ) : (
-                      <div className="grid size-full place-items-center p-4 text-center text-xs text-muted">
-                        ยังไม่ได้อัปโหลดไฟล์หรือระบุลิงก์วิดีโอ
-                      </div>
-                    )}
+                  <div className="flex w-full min-h-[220px] items-center justify-center overflow-hidden rounded-xl border border-[#F4CBD4] bg-[#FCECEF] p-1.5">
+                    <div
+                      className={`overflow-hidden rounded-lg bg-black/5 transition-all duration-300 shadow-sm ${
+                        (v.aspectRatio ?? "9/16") === "9/16"
+                          ? "aspect-[9/16] w-auto max-w-full max-h-[440px]"
+                          : v.aspectRatio === "1/1"
+                            ? "aspect-square w-auto max-w-full max-h-[360px]"
+                            : v.aspectRatio === "4/5"
+                              ? "aspect-[4/5] w-auto max-w-full max-h-[400px]"
+                              : "aspect-video w-full"
+                      }`}
+                    >
+                      {vSource?.type === "drive" ? (
+                        <iframe
+                          src={vSource.embedUrl}
+                          title={v.title || `VDO ${idx + 1}`}
+                          className="size-full border-0"
+                          allow="autoplay; encrypted-media; fullscreen"
+                          allowFullScreen
+                        />
+                      ) : vSource?.type === "youtube" ? (
+                        <iframe
+                          src={vSource.embedUrl}
+                          title={v.title || `VDO ${idx + 1}`}
+                          className="size-full border-0"
+                          allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                        />
+                      ) : vSource?.type === "direct" ? (
+                        <video
+                          key={`${v.url}-${v.posterUrl || ""}`}
+                          src={vSource.url}
+                          poster={v.posterUrl || undefined}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          className="size-full object-cover"
+                        />
+                      ) : (
+                        <div className="grid size-full place-items-center p-4 text-center text-xs text-muted">
+                          ยังไม่ได้ระบุลิงก์วิดีโอ (วางลิงก์ Google Drive หรือ YouTube ในช่องด้านขวา)
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Aspect Ratio Selector */}
+                  <div className="mt-2.5 rounded-xl border border-[#F4CBD4]/80 bg-[#FFF5F7] p-2">
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className="flex items-center gap-1 text-[11px] font-semibold text-[#8D6874]">
+                        <span>📐</span> ปรับขนาดให้พอดีคลิป:
+                      </span>
+                      <span className="text-[10px] text-[#A18C91]">
+                        {(v.aspectRatio ?? "9/16") === "9/16"
+                          ? "แนวตั้ง (Reels/TikTok)"
+                          : v.aspectRatio === "16/9"
+                            ? "แนวนอน (16:9)"
+                            : "จัตุรัส (1:1)"}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVideos((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, aspectRatio: "9/16" } : item)),
+                          );
+                          setDirtyNotice(true);
+                        }}
+                        className={`chip min-h-7 justify-center px-1 text-[11px] transition-all ${
+                          (v.aspectRatio ?? "9/16") === "9/16"
+                            ? "border-[#E56285] bg-[#E56285] font-semibold text-white shadow-xs"
+                            : "bg-white text-[#66545A] hover:bg-[#FCECEF]"
+                        }`}
+                      >
+                        📱 แนวตั้ง 9:16
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVideos((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, aspectRatio: "16/9" } : item)),
+                          );
+                          setDirtyNotice(true);
+                        }}
+                        className={`chip min-h-7 justify-center px-1 text-[11px] transition-all ${
+                          v.aspectRatio === "16/9"
+                            ? "border-[#E56285] bg-[#E56285] font-semibold text-white shadow-xs"
+                            : "bg-white text-[#66545A] hover:bg-[#FCECEF]"
+                        }`}
+                      >
+                        🖥️ แนวนอน 16:9
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVideos((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, aspectRatio: "1/1" } : item)),
+                          );
+                          setDirtyNotice(true);
+                        }}
+                        className={`chip min-h-7 justify-center px-1 text-[11px] transition-all ${
+                          v.aspectRatio === "1/1"
+                            ? "border-[#E56285] bg-[#E56285] font-semibold text-white shadow-xs"
+                            : "bg-white text-[#66545A] hover:bg-[#FCECEF]"
+                        }`}
+                      >
+                        ⬛ จัตุรัส 1:1
+                      </button>
+                    </div>
                   </div>
 
                   <div className="mt-2.5 flex flex-wrap gap-2">
                     <label className="chip min-h-8 flex-1 cursor-pointer justify-center text-[11px]">
-                      <span>{uploadingKey === `video-${idx}` ? "กำลังอัปโหลด..." : "เปลี่ยนไฟล์ VDO"}</span>
-                      <input
-                        type="file"
-                        accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
-                        disabled={uploadingKey === `video-${idx}`}
-                        onChange={(e) => {
-                          void handleReplaceVideo(idx, e.target.files?.[0]);
-                          e.currentTarget.value = "";
-                        }}
-                        className="sr-only"
-                      />
-                    </label>
-                    <label className="chip min-h-8 flex-1 cursor-pointer justify-center text-[11px]">
                       <span>
-                        {uploadingKey === `poster-${idx}`
+                        {uploadingPosterIdx === idx
                           ? "กำลังอัปโหลดปก..."
                           : v.posterUrl
                             ? "เปลี่ยนภาพปก"
@@ -284,7 +336,7 @@ export function VideosManager({ initialVideos }: { initialVideos: HomeVideoItem[
                       <input
                         type="file"
                         accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
-                        disabled={uploadingKey === `poster-${idx}`}
+                        disabled={uploadingPosterIdx === idx}
                         onChange={(e) => {
                           void handleUploadPoster(idx, e.target.files?.[0]);
                           e.currentTarget.value = "";
@@ -292,6 +344,26 @@ export function VideosManager({ initialVideos }: { initialVideos: HomeVideoItem[
                         className="sr-only"
                       />
                     </label>
+
+                    {vSource?.type === "drive" ? (
+                      <a
+                        href={vSource.rawUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="chip min-h-8 flex-1 justify-center text-[11px] text-[#8D6874] hover:bg-[#FCECEF]"
+                      >
+                        เปิดดูใน Drive ↗
+                      </a>
+                    ) : vSource?.type === "youtube" ? (
+                      <a
+                        href={vSource.rawUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="chip min-h-8 flex-1 justify-center text-[11px] text-[#8D6874] hover:bg-[#FCECEF]"
+                      >
+                        เปิดดูใน YouTube ↗
+                      </a>
+                    ) : null}
                   </div>
                 </div>
 
@@ -301,7 +373,13 @@ export function VideosManager({ initialVideos }: { initialVideos: HomeVideoItem[
                     <div className="flex items-center justify-between gap-2">
                       <span className="t-label rounded-full border border-[#F4CBD4] bg-[#FCECEF] px-2.5 py-0.5 text-[#66545A]">
                         VDO {String(idx + 1).padStart(2, "0")}
-                        {isDirect ? " · ไฟล์ของร้าน" : isYt ? " · YouTube" : ""}
+                        {vSource?.type === "drive"
+                          ? " · Google Drive"
+                          : vSource?.type === "youtube"
+                            ? " · YouTube"
+                            : vSource?.type === "direct"
+                              ? " · ลิงก์คลิป"
+                              : ""}
                       </span>
                       <div className="flex items-center gap-1.5">
                         <button
@@ -368,7 +446,9 @@ export function VideosManager({ initialVideos }: { initialVideos: HomeVideoItem[
                     </div>
 
                     <div>
-                      <label className="t-label mb-1 block text-muted">ที่อยู่ไฟล์วิดีโอของร้าน หรือลิงก์ YouTube *</label>
+                      <label className="t-label mb-1 block text-muted">
+                        ลิงก์คลิปวิดีโอ (Google Drive / YouTube / ลิงก์คลิป) *
+                      </label>
                       <input
                         type="text"
                         value={v.url}
@@ -378,7 +458,7 @@ export function VideosManager({ initialVideos }: { initialVideos: HomeVideoItem[
                           );
                           setDirtyNotice(true);
                         }}
-                        placeholder="/media/uploads/videos/... หรือ https://www.youtube.com/watch?v=..."
+                        placeholder="เช่น https://drive.google.com/file/d/... หรือ https://youtu.be/..."
                         className="field text-xs"
                       />
                     </div>

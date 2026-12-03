@@ -17,6 +17,7 @@ import {
   workCategories,
   workImages,
   works,
+  type HomeCategoryCardsConfig,
 } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth/session";
 import { getServerLineConfig, getServerSlipVerifyConfig, invalidatePublicDataCache } from "@/lib/data";
@@ -33,6 +34,7 @@ import {
   creditSettingsSchema,
   customerReviewSchema,
   groupSchema,
+  homeCategoryCardsSchema,
   homeVideosSectionSchema,
   lineNotifySchema,
   makeSlug,
@@ -161,6 +163,11 @@ export async function saveWebsiteSettingsAction(_prev: ActionState, formData: Fo
     heroEyebrow: formData.get("heroEyebrow"),
     heroTitle: formData.get("heroTitle"),
     heroSubtitle: formData.get("heroSubtitle"),
+    homeCategoriesTitle: formData.get("homeCategoriesTitle") || "เลือกสำรวจตามหมวดหมู่",
+    homeWorksTitle: formData.get("homeWorksTitle") || "ผลงานคัดสรรจากทางร้าน",
+    homeAnnouncementsTitle: formData.get("homeAnnouncementsTitle") || "ประกาศ & โปรโมชันล่าสุด",
+    homeVideosTitle: formData.get("homeVideosTitle") || "ตัวอย่างวิดีโอจากทางร้าน",
+    homeCategoryCards: parseJsonField(formData.get("homeCategoryCards"), null),
     youtubeMusicUrl: formData.get("youtubeMusicUrl"),
     youtubeMusicTitle: formData.get("youtubeMusicTitle"),
     footerText: formData.get("footerText"),
@@ -191,6 +198,91 @@ export async function saveWebsiteSettingsAction(_prev: ActionState, formData: Fo
 function mediaUrlToUploadKey(url: string | undefined): string | null {
   if (!url || !url.startsWith("/media/uploads/")) return null;
   return url.slice("/media/".length);
+}
+
+export async function saveHomeCategoryCardsAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requireAdmin();
+
+  let cardsObj: HomeCategoryCardsConfig = {};
+  const rawCards = formData.get("homeCategoryCards");
+  if (typeof rawCards === "string" && rawCards.trim()) {
+    cardsObj = parseJsonField(rawCards, {});
+  } else {
+    cardsObj = {
+      payment: {
+        title: (formData.get("payment_title") as string)?.trim() || undefined,
+        desc: (formData.get("payment_desc") as string)?.trim() || undefined,
+      },
+      shop: {
+        title: (formData.get("shop_title") as string)?.trim() || undefined,
+        desc: (formData.get("shop_desc") as string)?.trim() || undefined,
+      },
+      credit: {
+        title: (formData.get("credit_title") as string)?.trim() || undefined,
+        desc: (formData.get("credit_desc") as string)?.trim() || undefined,
+      },
+      works: {
+        title: (formData.get("works_title") as string)?.trim() || undefined,
+        desc: (formData.get("works_desc") as string)?.trim() || undefined,
+      },
+      groups: {
+        title: (formData.get("groups_title") as string)?.trim() || undefined,
+        desc: (formData.get("groups_desc") as string)?.trim() || undefined,
+      },
+      contact: {
+        title: (formData.get("contact_title") as string)?.trim() || undefined,
+        desc: (formData.get("contact_desc") as string)?.trim() || undefined,
+      },
+    };
+  }
+
+  const parsed = homeCategoryCardsSchema.safeParse(cardsObj);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message || "ข้อมูลการ์ดไม่ถูกต้อง" };
+  }
+
+  await ensureSettingsRow();
+  const updateData: Record<string, unknown> = {
+    homeCategoryCards: parsed.data ?? {},
+  };
+
+  const catTitle = formData.get("homeCategoriesTitle");
+  if (typeof catTitle === "string" && catTitle.trim()) updateData.homeCategoriesTitle = catTitle.trim();
+  const worksTitle = formData.get("homeWorksTitle");
+  if (typeof worksTitle === "string" && worksTitle.trim()) updateData.homeWorksTitle = worksTitle.trim();
+  const annTitle = formData.get("homeAnnouncementsTitle");
+  if (typeof annTitle === "string" && annTitle.trim()) updateData.homeAnnouncementsTitle = annTitle.trim();
+  const vidTitle = formData.get("homeVideosTitle");
+  if (typeof vidTitle === "string" && vidTitle.trim()) updateData.homeVideosTitle = vidTitle.trim();
+
+  await (await getDb())
+    .update(shopSettings)
+    .set(updateData)
+    .where(eq(shopSettings.id, 1));
+  revalidateAll();
+  return { ok: true, message: "บันทึกข้อความหน้าแรกเรียบร้อยแล้วค่ะ ♡" };
+}
+
+export async function saveHomeSectionTitlesAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requireAdmin();
+  const homeCategoriesTitle = String(formData.get("homeCategoriesTitle") ?? "").trim() || "เลือกสำรวจตามหมวดหมู่";
+  const homeWorksTitle = String(formData.get("homeWorksTitle") ?? "").trim() || "ผลงานคัดสรรจากทางร้าน";
+  const homeAnnouncementsTitle = String(formData.get("homeAnnouncementsTitle") ?? "").trim() || "ประกาศ & โปรโมชันล่าสุด";
+  const homeVideosTitle = String(formData.get("homeVideosTitle") ?? "").trim() || "ตัวอย่างวิดีโอจากทางร้าน";
+
+  await ensureSettingsRow();
+  await (await getDb())
+    .update(shopSettings)
+    .set({
+      homeCategoriesTitle,
+      homeWorksTitle,
+      homeAnnouncementsTitle,
+      homeVideosTitle,
+    })
+    .where(eq(shopSettings.id, 1));
+
+  revalidateAll();
+  return { ok: true, message: "บันทึกหัวข้อส่วนต่าง ๆ บนหน้าแรกเรียบร้อยแล้วค่ะ ♡" };
 }
 
 export async function saveHomeVideosAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -726,6 +818,9 @@ export async function saveLineSettingsAction(_prev: ActionState, formData: FormD
     useBroadcast: formData.get("useBroadcast") === "on" || formData.get("useBroadcast") === "true",
     notifyOnNewOrder: formData.get("notifyOnNewOrder") === "on" || formData.get("notifyOnNewOrder") === "true",
     notifyOnSlipUpload: formData.get("notifyOnSlipUpload") === "on" || formData.get("notifyOnSlipUpload") === "true",
+    slipApprovedTemplate: String(formData.get("slipApprovedTemplate") ?? "").trim(),
+    slipPendingTemplate: String(formData.get("slipPendingTemplate") ?? "").trim(),
+    newOrderTemplate: String(formData.get("newOrderTemplate") ?? "").trim(),
   });
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message || "ข้อมูลตั้งค่า LINE ไม่ถูกต้อง" };
   if (parsed.data.enabled && !parsed.data.channelAccessToken) {
@@ -768,6 +863,7 @@ export async function saveSlipVerifySettingsAction(_prev: ActionState, formData:
     provider: formData.get("provider") ?? "none",
     branchId: formData.get("branchId") ?? "",
     apiKey: preservedKey,
+    apiUrl: formData.get("apiUrl") ?? "",
     autoApproveMatched: formData.get("autoApproveMatched") === "on" || formData.get("autoApproveMatched") === "true",
     strictAccountMatch: formData.get("strictAccountMatch") === "on" || formData.get("strictAccountMatch") === "true",
   });

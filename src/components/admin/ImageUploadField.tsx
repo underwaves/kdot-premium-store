@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { parseUploadResponse, prepareImageForUpload } from "@/lib/client-image";
 import { mediaUrl } from "@/lib/media";
 
 export type UploadedMedia = {
@@ -24,27 +25,36 @@ export function ImageUploadField({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [statusText, setStatusText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const url = mediaUrl(value);
 
-  const handleFile = async (file: File | undefined) => {
-    if (!file) return;
+  const handleFile = async (rawFile: File | undefined) => {
+    if (!rawFile) return;
     setError(null);
     setUploading(true);
+    setStatusText("กำลังเตรียมรูปภาพ...");
+
     try {
+      const file = await prepareImageForUpload(rawFile);
+      setStatusText("กำลังอัปโหลด...");
+
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetch("/api/admin/upload", { method: "POST", body: fd });
-      const data = (await res.json()) as { key?: string; width?: number | null; height?: number | null; error?: string };
-      if (!res.ok || !data.key) {
-        setError(data.error || "อัปโหลดไม่สำเร็จ");
+      const result = await parseUploadResponse(res);
+
+      if (!result.ok || !result.key) {
+        setError(result.error || "อัปโหลดไม่สำเร็จ");
       } else {
-        onChange({ key: data.key, width: data.width ?? null, height: data.height ?? null });
+        onChange({ key: result.key, width: result.width ?? null, height: result.height ?? null });
       }
-    } catch {
-      setError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่ออัปโหลดได้");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่ออัปโหลดได้";
+      setError(msg);
     } finally {
       setUploading(false);
+      setStatusText(null);
       if (inputRef.current) inputRef.current.value = "";
     }
   };
@@ -74,7 +84,7 @@ export function ImageUploadField({
           <div className={`grid place-items-center bg-surface/60 px-4 text-center ${aspect}`}>
             <div>
               <p className="text-sm font-medium">ยังไม่มีรูปภาพ</p>
-              <p className="mt-1 text-xs text-muted">รองรับ JPG, PNG, WebP, GIF, AVIF (ไม่เกิน 8 MB)</p>
+              <p className="mt-1 text-xs text-muted">รองรับ JPG, PNG, WebP, GIF, AVIF (ปรับขนาดอัตโนมัติ)</p>
             </div>
           </div>
         )}
@@ -83,7 +93,7 @@ export function ImageUploadField({
           <input
             ref={inputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+            accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/heic,image/heif,image/*"
             className="hidden"
             onChange={(e) => handleFile(e.target.files?.[0])}
           />
@@ -93,7 +103,7 @@ export function ImageUploadField({
             onClick={() => inputRef.current?.click()}
             className="chip min-h-9 px-3.5 text-xs"
           >
-            {uploading ? "กำลังอัปโหลด..." : value ? "เปลี่ยนรูปภาพ" : "เลือกไฟล์รูปภาพ"}
+            {uploading ? (statusText ?? "กำลังอัปโหลด...") : value ? "เปลี่ยนรูปภาพ" : "เลือกไฟล์รูปภาพ"}
           </button>
           {hint ? <span className="text-xs text-muted">{hint}</span> : null}
         </div>

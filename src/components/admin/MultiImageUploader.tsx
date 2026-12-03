@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { parseUploadResponse, prepareImageForUpload } from "@/lib/client-image";
 import { mediaUrl } from "@/lib/media";
 
 export type WorkImageDraft = {
@@ -19,41 +20,46 @@ export function MultiImageUploader({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [statusText, setStatusText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || !files.length) return;
     setError(null);
     setUploading(true);
+    const fileList = Array.from(files);
     const added: WorkImageDraft[] = [];
 
     try {
-      for (const file of Array.from(files)) {
+      for (let i = 0; i < fileList.length; i++) {
+        const rawFile = fileList[i];
+        setStatusText(`กำลังประมวลผลรูปภาพ (${i + 1}/${fileList.length})...`);
+        const file = await prepareImageForUpload(rawFile);
+
+        setStatusText(`กำลังอัปโหลด (${i + 1}/${fileList.length})...`);
         const fd = new FormData();
         fd.append("file", file);
         const res = await fetch("/api/admin/upload", { method: "POST", body: fd });
-        const data = (await res.json()) as {
-          key?: string;
-          width?: number | null;
-          height?: number | null;
-          error?: string;
-        };
-        if (!res.ok || !data.key) {
-          setError(data.error || `อัปโหลด ${file.name} ไม่สำเร็จ`);
+        const result = await parseUploadResponse(res);
+
+        if (!result.ok || !result.key) {
+          setError(result.error || `อัปโหลด ${file.name} ไม่สำเร็จ`);
         } else {
           added.push({
-            imageKey: data.key,
-            width: data.width ?? null,
-            height: data.height ?? null,
+            imageKey: result.key,
+            width: result.width ?? null,
+            height: result.height ?? null,
             alt: "",
           });
         }
       }
       if (added.length) onChange([...items, ...added]);
-    } catch {
-      setError("ไม่สามารถอัปโหลดรูปภาพได้");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "ไม่สามารถอัปโหลดรูปภาพได้";
+      setError(msg);
     } finally {
       setUploading(false);
+      setStatusText(null);
       if (inputRef.current) inputRef.current.value = "";
     }
   };
@@ -77,7 +83,7 @@ export function MultiImageUploader({
           ref={inputRef}
           type="file"
           multiple
-          accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+          accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/heic,image/heif,image/*"
           className="hidden"
           onChange={(e) => handleFiles(e.target.files)}
         />
@@ -87,7 +93,7 @@ export function MultiImageUploader({
           onClick={() => inputRef.current?.click()}
           className="btn btn-primary min-h-10 px-4 text-xs"
         >
-          {uploading ? "กำลังอัปโหลด..." : "+ อัปโหลดรูปภาพ"}
+          {uploading ? (statusText ?? "กำลังอัปโหลด...") : "+ อัปโหลดรูปภาพ"}
         </button>
       </div>
 

@@ -42,17 +42,6 @@ const DOCK_ITEMS: DockItem[] = [
     ),
   },
   {
-    href: "/shop",
-    label: "ร้าน",
-    tip: "บัญชีร้าน ♡",
-    renderIcon: () => (
-      <svg viewBox="0 0 24 24" className="size-[19px]" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M4 9.5 5.5 5h13L20 9.5a2.25 2.25 0 0 1-4.5 0 2.25 2.25 0 0 1-4.5 0 2.25 2.25 0 0 1-4.5 0A2.25 2.25 0 0 1 4 9.5Z" />
-        <path strokeLinecap="round" strokeLinejoin="round" d="M5.5 11.75v6.5A1.75 1.75 0 0 0 7.25 20h9.5a1.75 1.75 0 0 0 1.75-1.75v-6.5" />
-      </svg>
-    ),
-  },
-  {
     href: "/credit",
     label: "เครดิต",
     tip: "รีวิวลูกค้า ★",
@@ -167,9 +156,9 @@ export function FloatingAppDock({ primaryContactUrl, primaryContactLabel, primar
       {/* Cute Floating App Bottom Dock */}
       <nav
         aria-label="แถบเมนูลอยสไตล์แอป"
-        className="fixed bottom-3 left-1/2 z-40 w-max max-w-[calc(100vw-0.75rem)] -translate-x-1/2 sm:bottom-4"
+        className="fixed bottom-3 left-1/2 z-40 w-[calc(100vw-1.5rem)] max-w-[28rem] -translate-x-1/2 sm:bottom-4 sm:w-max"
       >
-        <div className="flex items-center gap-0.5 rounded-[26px] border border-[#F4CBD4] bg-[#FFFAFA]/95 px-1.5 py-1.5 shadow-[0_14px_38px_-12px_rgba(161,140,145,0.48),0_2px_10px_-2px_rgba(244,203,212,0.45)] backdrop-blur-sm sm:gap-1.5 sm:px-2.5 sm:py-2">
+        <div className="flex w-full items-center gap-0 rounded-[26px] border border-[#F4CBD4] bg-[#FFFAFA]/95 px-1.5 py-1.5 shadow-[0_14px_38px_-12px_rgba(161,140,145,0.48),0_2px_10px_-2px_rgba(244,203,212,0.45)] backdrop-blur-sm sm:w-auto sm:gap-1.5 sm:px-2.5 sm:py-2">
           {DOCK_ITEMS.map((item) => {
             const active = isActive(item.href);
             return (
@@ -177,7 +166,7 @@ export function FloatingAppDock({ primaryContactUrl, primaryContactLabel, primar
                 key={item.href}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className="group relative flex w-[2.38rem] flex-col items-center gap-0.5 rounded-2xl py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-[#D99CAC] sm:w-[3.45rem]"
+                className="group relative flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-2xl py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-[#D99CAC] sm:w-[3.45rem] sm:flex-none"
               >
                 {/* Cute Hover Tooltip (Desktop) */}
                 <span
@@ -200,7 +189,7 @@ export function FloatingAppDock({ primaryContactUrl, primaryContactLabel, primar
 
                 {/* Compact Label */}
                 <span
-                  className={`text-[10px] leading-tight transition-colors sm:text-[11px] ${
+                  className={`whitespace-nowrap text-[9px] leading-tight transition-colors sm:text-[11px] ${
                     active ? "font-semibold text-[#66545A]" : "font-medium text-[#A18C91] group-hover:text-[#66545A]"
                   }`}
                 >

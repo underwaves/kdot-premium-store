@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   PairListEditor,
@@ -56,6 +56,15 @@ export function CreditsManager({ settings, reviews }: { settings: ShopSettings; 
   const [draft, setDraft] = useState<ReviewDraft | null>(null);
   const [status, setStatus] = useState<ActionState | null>(null);
   const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (!draft) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDraft(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [draft]);
 
   const publishedReviews = reviews.filter((r) => r.isPublished);
   const avgScore =
@@ -124,122 +133,147 @@ export function CreditsManager({ settings, reviews }: { settings: ShopSettings; 
         </div>
 
         {draft ? (
-          <form onSubmit={submitReview} className="mt-6 rounded-2xl border border-line-strong bg-paper/70 p-5 sm:p-6">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="t-headline text-lg">{draft.id ? "แก้ไขรีวิวลูกค้า" : "เพิ่มรีวิวลูกค้าใหม่"}</h3>
-              <button
-                type="button"
-                onClick={() => setDraft(null)}
-                className="text-xs text-muted underline-offset-4 hover:underline"
-              >
-                ปิดฟอร์ม
-              </button>
-            </div>
-
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="field-label">ชื่อลูกค้า / นามแฝง *</label>
-                <input
-                  className="field-input"
-                  required
-                  value={draft.customerName}
-                  onChange={(e) => setDraft({ ...draft, customerName: e.target.value })}
-                  placeholder="เช่น คุณมิ้นท์, K.Ploy"
-                />
-              </div>
-              <div>
-                <label className="field-label">บริการ / แอปที่ใช้</label>
-                <input
-                  className="field-input"
-                  value={draft.serviceLabel}
-                  onChange={(e) => setDraft({ ...draft, serviceLabel: e.target.value })}
-                  placeholder="เช่น CapCut Pro, Canva Pro"
-                />
-              </div>
-            </div>
-
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="field-label">คะแนน (1–5 ดาว)</label>
-                <select
-                  className="field-input"
-                  value={draft.rating}
-                  onChange={(e) => setDraft({ ...draft, rating: Number(e.target.value) })}
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6 backdrop-blur-sm animate-in fade-in duration-150"
+            onClick={() => setDraft(null)}
+          >
+            <div
+              className="relative flex flex-col w-full max-w-3xl max-h-[92vh] rounded-3xl border border-line-strong bg-paper shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div className="flex items-center justify-between border-b border-line bg-surface/95 px-5 py-4 sm:px-6 backdrop-blur">
+                <div>
+                  <h3 className="t-headline text-lg sm:text-xl font-bold">
+                    {draft.id ? "แก้ไขรีวิวลูกค้า" : "เพิ่มรีวิวลูกค้าใหม่"}
+                  </h3>
+                  <p className="text-xs text-muted">
+                    {draft.id ? `กำลังแก้ไขรีวิว #${draft.id} (${draft.customerName})` : "กรอกข้อมูลและแนบภาพรีวิวของลูกค้า"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDraft(null)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-paper text-muted hover:bg-surface-2 hover:text-foreground transition-colors"
+                  aria-label="ปิดหน้าต่าง"
                 >
-                  <option value={5}>5 ดาว — ประทับใจมาก (★★★★★)</option>
-                  <option value={4}>4 ดาว — ดีมาก (★★★★)</option>
-                  <option value={3}>3 ดาว — ปานกลาง (★★★)</option>
-                  <option value={2}>2 ดาว — พอใช้ (★★)</option>
-                  <option value={1}>1 ดาว — ควรปรับปรุง (★)</option>
-                </select>
+                  ✕
+                </button>
               </div>
-              <div>
-                <label className="field-label">ลำดับการแสดงผล (Sort Order)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={9999}
-                  className="field-input"
-                  value={draft.sortOrder}
-                  onChange={(e) => setDraft({ ...draft, sortOrder: Number(e.target.value) || 0 })}
-                />
-              </div>
-            </div>
 
-            <div className="mt-4">
-              <label className="field-label">ข้อความรีวิว *</label>
-              <textarea
-                className="field-input min-h-[110px]"
-                required
-                value={draft.comment}
-                onChange={(e) => setDraft({ ...draft, comment: e.target.value })}
-                placeholder="เช่น ส่งงานไว ตอบแชทเร็ว แอปใช้งานได้ปกติตลอดเลยค่ะ"
-              />
-            </div>
+              {/* Modal Scrollable Body */}
+              <form onSubmit={submitReview} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
+                {status ? <StatusBanner state={status} /> : null}
 
-            <div className="mt-4">
-              <ImageUploadField
-                label="ภาพหลักฐานแชท / สลิปรีวิว (ไม่บังคับ)"
-                value={draft.proofImageKey}
-                onChange={(media) => setDraft({ ...draft, proofImageKey: media?.key ?? null })}
-                hint="อัปโหลดภาพแคปหน้าจอแชทรีวิวหรือสลิป (จะเปิดดูขนาดใหญ่ได้บนหน้า /credit)"
-              />
-            </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="field-label">ชื่อลูกค้า / นามแฝง *</label>
+                    <input
+                      className="field-input"
+                      required
+                      value={draft.customerName}
+                      onChange={(e) => setDraft({ ...draft, customerName: e.target.value })}
+                      placeholder="เช่น คุณมิ้นท์, K.Ploy"
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label">บริการ / แอปที่ใช้</label>
+                    <input
+                      className="field-input"
+                      value={draft.serviceLabel}
+                      onChange={(e) => setDraft({ ...draft, serviceLabel: e.target.value })}
+                      placeholder="เช่น CapCut Pro, Canva Pro"
+                    />
+                  </div>
+                </div>
 
-            <div className="mt-5 flex flex-wrap items-center gap-6">
-              <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={draft.isFeatured}
-                  onChange={(e) => setDraft({ ...draft, isFeatured: e.target.checked })}
-                  className="h-4 w-4 accent-[#D9889B]"
-                />
-                ปักหมุดเป็นรีวิวแนะนำ (แสดงด้านบน)
-              </label>
-              <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={draft.isPublished}
-                  onChange={(e) => setDraft({ ...draft, isPublished: e.target.checked })}
-                  className="h-4 w-4 accent-[#D9889B]"
-                />
-                เผยแพร่บนหน้าเว็บไซต์
-              </label>
-            </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="field-label">คะแนน (1–5 ดาว)</label>
+                    <select
+                      className="field-input"
+                      value={draft.rating}
+                      onChange={(e) => setDraft({ ...draft, rating: Number(e.target.value) })}
+                    >
+                      <option value={5}>5 ดาว — ประทับใจมาก (★★★★★)</option>
+                      <option value={4}>4 ดาว — ดีมาก (★★★★)</option>
+                      <option value={3}>3 ดาว — ปานกลาง (★★★)</option>
+                      <option value={2}>2 ดาว — พอใช้ (★★)</option>
+                      <option value={1}>1 ดาว — ควรปรับปรุง (★)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="field-label">ลำดับการแสดงผล (Sort Order)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={9999}
+                      className="field-input"
+                      value={draft.sortOrder}
+                      onChange={(e) => setDraft({ ...draft, sortOrder: Number(e.target.value) || 0 })}
+                    />
+                  </div>
+                </div>
 
-            <div className="mt-6 flex items-center justify-end gap-3 border-t border-line pt-4">
-              <button
-                type="button"
-                onClick={() => setDraft(null)}
-                className="btn btn-outline min-h-10 px-4 text-sm"
-              >
-                ยกเลิก
-              </button>
-              <button type="submit" disabled={pending} className="btn btn-primary min-h-10 px-6 text-sm">
-                {pending ? "กำลังบันทึก..." : draft.id ? "อัปเดตรีวิว" : "บันทึกรีวิว"}
-              </button>
+                <div>
+                  <label className="field-label">ข้อความรีวิว *</label>
+                  <textarea
+                    className="field-input min-h-[110px]"
+                    required
+                    value={draft.comment}
+                    onChange={(e) => setDraft({ ...draft, comment: e.target.value })}
+                    placeholder="เช่น ส่งงานไว ตอบแชทเร็ว แอปใช้งานได้ปกติตลอดเลยค่ะ"
+                  />
+                </div>
+
+                <div>
+                  <ImageUploadField
+                    label="ภาพหลักฐานแชท / สลิปรีวิว (ไม่บังคับ)"
+                    value={draft.proofImageKey}
+                    onChange={(media) => setDraft({ ...draft, proofImageKey: media?.key ?? null })}
+                    hint="อัปโหลดภาพแคปหน้าจอแชทรีวิวหรือสลิป (จะเปิดดูขนาดใหญ่ได้บนหน้า /credit)"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-6 pt-1">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={draft.isFeatured}
+                      onChange={(e) => setDraft({ ...draft, isFeatured: e.target.checked })}
+                      className="h-4 w-4 accent-[#D9889B]"
+                    />
+                    ปักหมุดเป็นรีวิวแนะนำ (แสดงด้านบน)
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={draft.isPublished}
+                      onChange={(e) => setDraft({ ...draft, isPublished: e.target.checked })}
+                      className="h-4 w-4 accent-[#D9889B]"
+                    />
+                    เผยแพร่บนหน้าเว็บไซต์
+                  </label>
+                </div>
+
+                {status ? <StatusBanner state={status} /> : null}
+
+                {/* Sticky Action Footer */}
+                <div className="sticky bottom-0 -mx-5 -mb-6 sm:-mx-6 sm:-mb-6 flex items-center justify-end gap-3 border-t border-line bg-surface/95 px-5 py-4 sm:px-6 backdrop-blur shadow-lg">
+                  <button
+                    type="button"
+                    onClick={() => setDraft(null)}
+                    className="btn btn-outline min-h-10 px-4 text-sm"
+                  >
+                    ยกเลิก
+                  </button>
+                  <button type="submit" disabled={pending} className="btn btn-primary min-h-10 px-6 text-sm font-semibold shadow-sm">
+                    {pending ? "กำลังบันทึก..." : draft.id ? "อัปเดตรีวิว" : "บันทึกรีวิว"}
+                  </button>
+                </div>
+              </form>
             </div>
-          </form>
+          </div>
         ) : null}
 
         {/* Reviews List */}

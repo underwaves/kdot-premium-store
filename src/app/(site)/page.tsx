@@ -33,58 +33,51 @@ export default async function HomePage() {
   const reviewStats = summarizeReviews(reviews);
   const showcaseWorks = featured.length ? featured : allWorks.slice(0, 5);
 
+  const cards = settings.homeCategoryCards ?? {};
+
   const categoryNav = [
     {
       no: "01",
       href: "/payment",
-      title: "ช่องทางชำระเงิน",
+      title: cards.payment?.title?.trim() || "ช่องทางชำระเงิน",
       en: "Payment & Rules",
-      desc: "ข้อมูลเลขบัญชีธนาคาร กติกาการโอนเงิน และระบบแนบสลิปตรวจสอบอัตโนมัติ",
+      desc: cards.payment?.desc?.trim() || "ข้อมูลเลขบัญชีธนาคาร กติกาการโอนเงิน และระบบแนบสลิปตรวจสอบอัตโนมัติ",
       count: "พร้อมโอน",
       accent: true,
     },
     {
       no: "02",
-      href: "/shop",
-      title: "บัญชีร้าน",
-      en: "Shop Profile",
-      desc: "ข้อมูลประจำร้าน เวลาทำการ ช่องทางให้บริการ และกฎเงื่อนไข",
-      count: settings.openingHours.length ? `${settings.openingHours.length} ช่วงเวลา` : "Dossier",
-      accent: false,
-    },
-    {
-      no: "03",
       href: "/credit",
-      title: "เครดิต",
+      title: cards.credit?.title?.trim() || "เครดิต",
       en: "Customer Reviews",
-      desc: "เครดิตรีวิวและเสียงตอบรับจากลูกค้าจริง พร้อมคะแนนความพึงพอใจ",
+      desc: cards.credit?.desc?.trim() || "เครดิตรีวิวและเสียงตอบรับจากลูกค้าจริง พร้อมคะแนนความพึงพอใจ",
       count: `★ ${reviewStats.averageLabel} · ${reviewStats.total} รีวิว`,
       accent: false,
     },
     {
-      no: "04",
+      no: "03",
       href: "/works",
-      title: "ตัวอย่างงาน",
+      title: cards.works?.title?.trim() || "ตัวอย่างงาน",
       en: "Work Showcase",
-      desc: "แกลเลอรีผลงานตัดต่อวิดีโอ แต่งภาพ กราฟิก พร้อมรายละเอียด",
+      desc: cards.works?.desc?.trim() || "แกลเลอรีผลงานตัดต่อวิดีโอ แต่งภาพ กราฟิก พร้อมรายละเอียด",
       count: `${allWorks.length} ผลงาน`,
-      accent: false,
+      accent: true,
     },
     {
-      no: "05",
+      no: "04",
       href: "/groups",
-      title: "ตัวอย่างกลุ่ม",
+      title: cards.groups?.title?.trim() || "ตัวอย่างกลุ่ม",
       en: "Group Showcase",
-      desc: "ภาพตัวอย่างกลุ่มแอปพรีเมียม Netflix, Disney+, แอปตัดต่อ คลิกดูป้อปอัพและลิงก์ Google Drive",
+      desc: cards.groups?.desc?.trim() || "ภาพตัวอย่างกลุ่มแอปพรีเมียม Netflix, Disney+, แอปตัดต่อ คลิกดูป้อปอัพและลิงก์ Google Drive",
       count: `${groups.length} กลุ่ม`,
       accent: false,
     },
     {
-      no: "06",
+      no: "05",
       href: "/contact",
-      title: "Contact",
+      title: cards.contact?.title?.trim() || "Contact",
       en: "Direct Channels",
-      desc: "ช่องทางติดต่อ LINE, Facebook และโซเชียลทางการของร้าน",
+      desc: cards.contact?.desc?.trim() || "ช่องทางติดต่อ LINE, Facebook และโซเชียลทางการของร้าน",
       count: `${channels.length} ช่องทาง`,
       accent: false,
     },
@@ -103,8 +96,8 @@ export default async function HomePage() {
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <SectionLabel no="01">Category Navigation</SectionLabel>
-              <h2 className="t-headline mt-4 text-3xl text-[#66545A] sm:text-5xl">
-                เลือกสำรวจ<span className="t-serif font-normal text-[#8D6874]"> ตามหมวดหมู่</span>
+              <h2 className="t-headline mt-4 text-2xl text-[#66545A] sm:text-3xl">
+                {settings.homeCategoriesTitle || "เลือกสำรวจตามหมวดหมู่"}
               </h2>
             </div>
             <p className="t-label text-[#A18C91]">5 หมวดหลักของร้าน</p>
@@ -169,8 +162,8 @@ export default async function HomePage() {
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <SectionLabel no="02">Video Showcase</SectionLabel>
-                <h2 className="t-headline mt-4 text-3xl text-[#66545A] sm:text-5xl">
-                  ตัวอย่างวิดีโอ<span className="t-serif font-normal text-[#8D6874]"> จากทางร้าน</span>
+                <h2 className="t-headline mt-4 text-2xl text-[#66545A] sm:text-3xl">
+                  {settings.homeVideosTitle || "ตัวอย่างวิดีโอจากทางร้าน"}
                 </h2>
               </div>
               <Link href="/works" className="btn btn-ghost">
@@ -192,8 +185,8 @@ export default async function HomePage() {
           <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
             <div>
               <SectionLabel no={settings.homeVideos.length > 0 ? "03" : "02"}>Featured Showcase</SectionLabel>
-              <h2 className="t-headline mt-4 text-3xl text-[#66545A] sm:text-5xl">
-                ผลงานคัดสรร<span className="t-serif font-normal text-[#8D6874]"> จากทางร้าน</span>
+              <h2 className="t-headline mt-4 text-2xl text-[#66545A] sm:text-3xl">
+                {settings.homeWorksTitle || "ผลงานคัดสรรจากทางร้าน"}
               </h2>
             </div>
             <Link href="/works" className="btn btn-ghost">
@@ -214,12 +207,12 @@ export default async function HomePage() {
           <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
             <div>
               <SectionLabel no={settings.homeVideos.length > 0 ? "04" : "03"}>Announcements</SectionLabel>
-              <h2 className="t-headline mt-4 text-3xl text-[#66545A] sm:text-5xl">
-                ประกาศ &amp; <span className="t-serif font-normal text-[#8D6874]">โปรโมชันล่าสุด</span>
+              <h2 className="t-headline mt-4 text-2xl text-[#66545A] sm:text-3xl">
+                {settings.homeAnnouncementsTitle || "ประกาศ & โปรโมชันล่าสุด"}
               </h2>
             </div>
-            <Link href="/shop#notice" className="link-u text-sm font-medium text-[#66545A]">
-              ดูประกาศสำคัญในบัญชีร้าน →
+            <Link href="/contact" className="link-u text-sm font-medium text-[#66545A]">
+              สอบถามเพิ่มเติมกับทางร้าน →
             </Link>
           </div>
 

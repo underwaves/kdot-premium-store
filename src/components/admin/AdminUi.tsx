@@ -23,14 +23,16 @@ export function SubmitButton({
   label = "บันทึกการเปลี่ยนแปลง",
   pendingLabel = "กำลังบันทึก...",
   className = "btn btn-primary",
+  formAction,
 }: {
   label?: string;
   pendingLabel?: string;
   className?: string;
+  formAction?: string | ((formData: FormData) => void | Promise<void>);
 }) {
   const { pending } = useFormStatus();
   return (
-    <button type="submit" disabled={pending} className={className}>
+    <button type="submit" formAction={formAction} disabled={pending} className={className}>
       {pending ? pendingLabel : label}
     </button>
   );
